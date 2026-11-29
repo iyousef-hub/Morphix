@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QSettings, QSize, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QBrush
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
+from PySide6.QtWidgets import (QSlider, QScrollArea, QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -36,9 +36,12 @@ QCheckBox { color:#DCEBFC; spacing:8px; }
 """
 
 LOOKS = (('enhanced', 'Enhanced — recommended', 'Clean white paper, no shadows, colours kept.'),
+         ('magic', 'Magic colour', 'Whiter paper and stronger colours — good for forms, stamps and coloured pens.'),
          ('original', 'Original colours', 'Straightened only, exactly as photographed.'),
          ('gray', 'Grayscale', 'Even grey tones — good for printing.'),
-         ('bw', 'Black & white', 'Sharp black text on pure white — the smallest file.'))
+         ('bw', 'Black & white', 'Sharp black text on pure white — the smallest file.'),
+         ('soft_bw', 'Soft black & white', 'Thinner ink and fewer dark patches — good for small print and photos.'),
+         ('pencil', 'Pencil & light ink', 'Brings out faint pencil and pale ink on grey tones.'))
 
 
 def np_to_qimage(arr):
@@ -288,7 +291,7 @@ class ScanDialog(QDialog):
         body.addLayout(mid, 1)
 
         # ---------------- options
-        side = QFrame(); side.setObjectName('card'); side.setFixedWidth(300)
+        side = QFrame(); side.setObjectName('card')
         opts = QVBoxLayout(side); opts.setContentsMargins(14, 14, 14, 14); opts.setSpacing(8)
         lab = QLabel(tr('LOOK')); lab.setObjectName('section'); opts.addWidget(lab)
         self.look_group = QButtonGroup(self)
@@ -303,12 +306,35 @@ class ScanDialog(QDialog):
         self.all_pages = QCheckBox(tr('Use this look for every page'))
         self.all_pages.setChecked(True)
         opts.addWidget(self.all_pages)
+        opts.addSpacing(6)
+        lab = QLabel(tr('FINE TUNING')); lab.setObjectName('section'); opts.addWidget(lab)
+        self.sliders = {}
+        for key, text, lo, hi in (('brightness', 'Brightness', -60, 60), ('contrast', 'Contrast', -60, 60),
+                                  ('sharpen', 'Sharpness', 0, 100), ('fine', 'Straighten (°)', -20, 20)):
+            row = QHBoxLayout()
+            name = QLabel(tr(text)); name.setMinimumWidth(92)
+            slider = QSlider(Qt.Horizontal); slider.setRange(lo, hi); slider.setValue(0)
+            slider.setProperty('key', key)
+            value = QLabel('0'); value.setMinimumWidth(30); value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            slider.valueChanged.connect(lambda v, k=key, lab=value: self._tune(k, v, lab))
+            row.addWidget(name); row.addWidget(slider, 1); row.addWidget(value)
+            opts.addLayout(row)
+            self.sliders[key] = (slider, value)
+        reset = QPushButton(tr('Reset fine tuning')); reset.clicked.connect(self._reset_tuning)
+        opts.addWidget(reset)
+        self.straighten = QCheckBox(tr('Straighten the text automatically'))
+        self.straighten.setChecked(self.settings.value('scan/straighten', True, type=bool))
+        self.trim = QCheckBox(tr('Trim empty margins'))
+        self.trim.setChecked(self.settings.value('scan/trim', False, type=bool))
+        for box in (self.straighten, self.trim):
+            box.toggled.connect(lambda _=None: self._after_tuning(all_pages=True))
+            opts.addWidget(box)
         opts.addSpacing(8)
         lab = QLabel(tr('DOCUMENT')); lab.setObjectName('section'); opts.addWidget(lab)
         self.name = QLineEdit(tr('Scan') + ' ' + datetime.now().strftime('%Y-%m-%d %H.%M'))
         opts.addWidget(QLabel(tr('File name'))); opts.addWidget(self.name)
         self.size = QComboBox()
-        for key, text in (('a4', 'A4'), ('letter', 'Letter'), ('fit', tr('Same shape as the photo'))):
+        for key, text in (('a4', 'A4'), ('a5', 'A5'), ('letter', 'Letter'), ('legal', 'Legal'), ('fit', tr('Same shape as the photo'))):
             self.size.addItem(text, key)
         self.size.setCurrentIndex(max(0, self.size.findData(self.settings.value('scan/size', 'a4'))))
         opts.addWidget(QLabel(tr('Page size'))); opts.addWidget(self.size)
@@ -318,9 +344,15 @@ class ScanDialog(QDialog):
             self.quality.addItem(tr(text), key)
         self.quality.setCurrentIndex(max(0, self.quality.findData(self.settings.value('scan/quality', 'balanced'))))
         opts.addWidget(QLabel(tr('Quality'))); opts.addWidget(self.quality)
+        self.margin = QComboBox()
+        for key, text in (('none', 'No margin'), ('small', 'Small margin'), ('normal', 'Normal margin')):
+            self.margin.addItem(tr(text), key)
+        self.margin.setCurrentIndex(max(0, self.margin.findData(self.settings.value('scan/margin', 'none'))))
+        opts.addWidget(QLabel(tr('Margins'))); opts.addWidget(self.margin)
         self.output = QComboBox()
         self.output.addItem(tr('One PDF'), 'pdf')
         self.output.addItem(tr('Pictures (one per page)'), 'images')
+        self.output.addItem(tr('Text file (recognized text)'), 'text')
         opts.addWidget(QLabel(tr('Save as'))); opts.addWidget(self.output)
         opts.addSpacing(4)
         self.ocr = QCheckBox(tr('Searchable text (Arabic + English)'))
@@ -330,7 +362,10 @@ class ScanDialog(QDialog):
         opts.addWidget(self.ocr); opts.addWidget(self.id_card)
         self.output.currentIndexChanged.connect(self._output_changed)
         opts.addStretch()
-        body.addWidget(side)
+        scroll = QScrollArea(); scroll.setWidget(side); scroll.setWidgetResizable(True)
+        scroll.setFixedWidth(336); scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        body.addWidget(scroll)
 
         # ---------------- footer
         foot = QHBoxLayout()
@@ -357,7 +392,7 @@ class ScanDialog(QDialog):
                 continue
             self._next_id += 1
             page = {'id': self._next_id, 'path': str(path), 'corners': self.engine.full_corners(), 'rotation': 0,
-                    'filter': look, 'found': None}
+                    'filter': look, 'found': None, 'adjust': {}, 'fine': 0.0}
             self.pages.append(page)
             item = QListWidgetItem(f'{len(self.pages)}')
             item.setData(Qt.UserRole, page['id'])
@@ -398,9 +433,8 @@ class ScanDialog(QDialog):
 
     def _render(self, page, max_side=900):
         src = self._preview_source(page['path'])
-        flat = self.engine.flatten(src, page['corners'], max_side=max_side)
-        flat = self.engine.rotate(flat, page['rotation'])
-        return np_to_qimage(self.engine.apply_filter(flat, page['filter']))
+        settings = {**page, 'straighten': self.straighten.isChecked(), 'trim': self.trim.isChecked()}
+        return np_to_qimage(self.engine.render_page(src, settings, max_side=max_side))
 
     def _update_thumb(self, page):
         row = self.pages.index(page)
@@ -442,8 +476,53 @@ class ScanDialog(QDialog):
         for b in self.look_group.buttons():
             b.setChecked(b.property('key') == page['filter'])
         self._about_look(page['filter'])
+        self._load_sliders(page)
         self._refresh_result()
         self._sync_buttons()
+
+    def _load_sliders(self, page):
+        values = {**page.get('adjust', {}), 'fine': page.get('fine', 0.0) * 2}
+        for key, (slider, label) in self.sliders.items():
+            slider.blockSignals(True)
+            slider.setValue(int(values.get(key, 0)))
+            slider.blockSignals(False)
+            label.setText(self._slider_text(key, slider.value()))
+
+    @staticmethod
+    def _slider_text(key, v):
+        return f'{v / 2:g}' if key == 'fine' else str(v)
+
+    def _tune(self, key, value, label):
+        label.setText(self._slider_text(key, value))
+        targets = self.pages if (self.all_pages.isChecked() and key != 'fine') else (
+            [self.pages[self.current]] if 0 <= self.current < len(self.pages) else [])
+        for page in targets:
+            if key == 'fine':
+                page['fine'] = value / 2.0
+            else:
+                page.setdefault('adjust', {})[key] = value
+        self._preview_timer.start()
+        self._thumb_timer = getattr(self, '_thumb_timer', None) or QTimer(self, singleShot=True, interval=400,
+                                                                          timeout=self._refresh_thumbs)
+        self._thumb_timer.start()
+
+    def _refresh_thumbs(self):
+        for page in self.pages:
+            self._update_thumb(page)
+
+    def _reset_tuning(self):
+        for page in (self.pages if self.all_pages.isChecked() else
+                     [self.pages[self.current]] if 0 <= self.current < len(self.pages) else []):
+            page['adjust'] = {}
+            page['fine'] = 0.0
+        if 0 <= self.current < len(self.pages):
+            self._load_sliders(self.pages[self.current])
+        self._refresh_result()
+        self._refresh_thumbs()
+
+    def _after_tuning(self, all_pages=False):
+        self._refresh_result()
+        self._refresh_thumbs()
 
     def _refresh_result(self):
         if not 0 <= self.current < len(self.pages):
@@ -514,8 +593,9 @@ class ScanDialog(QDialog):
         self.look_about.setText(next((tr(a) for k, _, a in LOOKS if k == key), ''))
 
     def _output_changed(self):
-        pdf = self.output.currentData() == 'pdf'
-        for w in (self.ocr, self.id_card, self.size):
+        kind = self.output.currentData()
+        pdf = kind == 'pdf'
+        for w in (self.ocr, self.id_card, self.size, self.margin):
             w.setEnabled(pdf)
 
     def _add_photos(self):
@@ -556,16 +636,23 @@ class ScanDialog(QDialog):
         self.settings.setValue('scan/size', self.size.currentData())
         self.settings.setValue('scan/quality', self.quality.currentData())
         self.settings.setValue('scan/ocr', self.ocr.isChecked())
+        self.settings.setValue('scan/straighten', self.straighten.isChecked())
+        self.settings.setValue('scan/trim', self.trim.isChecked())
+        self.settings.setValue('scan/margin', self.margin.currentData())
         self.accept()
 
     def options(self):
         return {
             'scan_pages': [{'path': p['path'], 'corners': p['corners'], 'rotation': p['rotation'],
-                            'filter': p['filter']} for p in self.pages],
+                            'filter': p['filter'], 'adjust': dict(p.get('adjust') or {}),
+                            'fine': float(p.get('fine') or 0.0)} for p in self.pages],
             'scan_name': self.name.text().strip() or tr('Scan'),
             'page_size': self.size.currentData(),
             'scan_quality': self.quality.currentData(),
             'scan_ocr': self.ocr.isChecked() and self.output.currentData() == 'pdf',
             'id_card': self.id_card.isChecked() and self.output.currentData() == 'pdf',
             'scan_output': self.output.currentData(),
+            'scan_straighten': self.straighten.isChecked(),
+            'scan_trim': self.trim.isChecked(),
+            'scan_margin': self.margin.currentData(),
         }

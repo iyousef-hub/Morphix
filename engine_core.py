@@ -116,7 +116,9 @@ def execute(action, paths, out_dir, progress, options=None):
                                       page_size=options.get('page_size', 'a4'),
                                       quality=options.get('scan_quality', 'balanced'),
                                       ocr=bool(options.get('scan_ocr')), id_card=bool(options.get('id_card')),
-                                      output=options.get('scan_output', 'pdf'), status=status)
+                                      output=options.get('scan_output', 'pdf'), status=status,
+                                      straighten=bool(options.get('scan_straighten')),
+                                      trim=bool(options.get('scan_trim')), margin=options.get('scan_margin', 'none'))
     if action == 'read_qr':
         import scan_engine
         return scan_engine.read_qr_codes(paths, out_dir, progress.emit)
