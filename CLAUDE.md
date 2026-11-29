@@ -34,3 +34,7 @@ Main files: `main.py` (Studio window, actions), `quickwheel.py` (hub, selection,
 
 Builds: `.github/workflows/build-macos.yml` (Apple Silicon on `macos-latest`, Intel on `macos-15-intel`),
 `build-windows.yml`, `build-linux.yml` (AppImage), `build-msix.yml` (Microsoft Store), `release.yml` (all four).
+
+## Full reference
+
+`docs/APP_KNOWLEDGE.md` describes the whole app (look and feel, Studio and Action Hub UI, every tool, code map, build and release). Read it first in a new session.
