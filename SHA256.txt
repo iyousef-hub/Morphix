@@ -1,0 +1,1 @@
+18a527a2b508b841dbaa38fdb7c9ffb7226406c7ff896f844c9abb95189e7325 *MorphixStudio_1.12.0.0_x64.msix
