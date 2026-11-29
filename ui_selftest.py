@@ -65,8 +65,10 @@ def run(folder):
         from main import supported_actions, ACTIONS
 
         check(f'{lang} actions', lambda: [ACTIONS[k] for k in supported_actions([str(pdf)]) if k in
-                                          ('organize_pdf', 'sign_pdf', 'pdf_word')])
+                                          ('organize_pdf', 'sign_pdf', 'pdf_word', 'pdf_epub')])
         check(f'{lang} ppt', lambda: track(ad.PptDialog([str(png)])).options())
+        check(f'{lang} epub', lambda: track(ad.EpubDialog([str(pdf)], 'pdf_epub')).options())
+        check(f'{lang} epub pdf', lambda: track(ad.EpubDialog(['/x/a.epub'], 'epub_pdf')).options())
         check(f'{lang} ocr', lambda: track(ad.OcrChoiceDialog([str(png)], 'ocr_image_text')).options())
         check(f'{lang} ocr pdf', lambda: track(ad.OcrChoiceDialog([str(pdf)], 'extract_pdf_text')).options())
 
@@ -171,7 +173,7 @@ def run(folder):
             pix = QPixmap(64, 64)
             painter = QPainter(pix)
             for key in ('ppt_media', 'trim_media', 'heic_jpg', 'pdf_word', 'organize_pdf', 'sign_pdf', 'sign_images',
-                        'scan_document', 'read_qr', 'compress_media', 'rotate_pdf', 'crop_pdf', 'image_grayscale',
+                        'scan_document', 'read_qr', 'pdf_epub', 'images_epub', 'epub_pdf', 'compress_media', 'rotate_pdf', 'crop_pdf', 'image_grayscale',
                         'delete_pdf_pages'):
                 label, kind = quickwheel.WHEEL_LABELS[key]
                 quickwheel._draw_action_icon(painter, 32, 32, kind, QColor('#FFFFFF'))

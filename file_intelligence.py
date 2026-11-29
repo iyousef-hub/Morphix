@@ -9,6 +9,7 @@ AUDIO = {'.mp3', '.wav', '.flac', '.m4a', '.m4b', '.ogg', '.oga', '.aac', '.aiff
 OFFICE = {'.doc', '.docx', '.ppt', '.pptx', '.pps', '.ppsx', '.odt', '.odp', '.rtf'}
 SHEET = {'.xls', '.xlsx', '.xlsm', '.ods', '.csv'}
 ARCHIVE = {'.zip', '.7z', '.rar', '.tar', '.gz'}
+EBOOK = {'.epub'}
 
 # The header can override a misleading suffix for common formats.
 def detect_extension(path):
@@ -29,7 +30,7 @@ def detect_extension(path):
 
 def category_for(path):
     ext = detect_extension(path)
-    for cat, extensions in [('pdf', PDF), ('image', IMAGE), ('video', VIDEO), ('audio', AUDIO), ('office', OFFICE), ('excel', SHEET), ('archive', ARCHIVE)]:
+    for cat, extensions in [('pdf', PDF), ('image', IMAGE), ('video', VIDEO), ('audio', AUDIO), ('office', OFFICE), ('excel', SHEET), ('archive', ARCHIVE), ('ebook', EBOOK)]:
         if ext in extensions: return cat
     return 'other'
 
@@ -46,7 +47,7 @@ def selection_profile(paths):
         return 'excel_single' if len(paths) == 1 else 'excel_multi'
     if len(categories) == 1:
         category = next(iter(categories))
-        if category in {'pdf', 'image', 'video', 'audio'}:
+        if category in {'pdf', 'image', 'video', 'audio', 'ebook'}:
             return f'{category}_{"single" if len(paths) == 1 else "multi"}'
         if category == 'office': return 'office'
     return 'mixed'

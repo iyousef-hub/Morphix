@@ -463,6 +463,68 @@ class PageOrganizer(QDialog):
         super().done(result)
 
 
+# ===================================================================== EPUB
+class EpubDialog(QDialog):
+    """Options for PDF / images → EPUB and EPUB → PDF."""
+
+    def __init__(self, paths, key, parent=None):
+        super().__init__(parent)
+        import epub_engine as ee
+        self.key = key
+        self.settings = QSettings('Morphix', 'Morphix')
+        self.setWindowTitle(tr('Morphix · EPUB'))
+        to_pdf = key == 'epub_pdf'
+        lay = _base(self, tr('EPUB → PDF') if to_pdf else tr('Make an EPUB book (Kindle, Apple Books, Kobo)'),
+                    tr('Pick the page size. The book contents become PDF bookmarks.') if to_pdf else
+                    tr('Reflowable text adapts to every screen and font size; fixed pages keep the exact look of each page.'), 560)
+        card = QFrame(); card.setObjectName('card')
+        form = QVBoxLayout(card); form.setContentsMargins(14, 12, 14, 12); form.setSpacing(8)
+        self.page = self.mode = self.lang = self.title = self.author = self.ocr = None
+        if to_pdf:
+            row = QHBoxLayout(); row.addWidget(QLabel(tr('Page size')))
+            self.page = QComboBox()
+            for k, label in (('a5', 'A5 — book'), ('a4', 'A4'), ('letter', 'Letter'), ('kindle', 'Kindle screen')):
+                self.page.addItem(tr(label), k)
+            row.addWidget(self.page, 1); form.addLayout(row)
+        else:
+            images = key == 'images_epub'
+            row = QHBoxLayout(); row.addWidget(QLabel(tr('Book type')))
+            self.mode = QComboBox()
+            self.mode.addItem(tr('Reflowable text (best for reading)'), 'reflow')
+            self.mode.addItem(tr('Fixed pages (each page as a picture)'), 'fixed')
+            self.mode.setCurrentIndex(1 if images else 0)
+            row.addWidget(self.mode, 1); form.addLayout(row)
+            row = QHBoxLayout(); row.addWidget(QLabel(tr('Language')))
+            self.lang = QComboBox()
+            for code, name in ee.LANGUAGES:
+                self.lang.addItem(tr(name) if code == 'auto' else name, code)
+            row.addWidget(self.lang, 1); form.addLayout(row)
+            if len(paths) == 1 or images:
+                row = QHBoxLayout(); row.addWidget(QLabel(tr('Title')))
+                self.title = QLineEdit(Path(paths[0]).stem if len(paths) == 1 else '')
+                self.title.setPlaceholderText(tr('Optional'))
+                row.addWidget(self.title, 1); form.addLayout(row)
+                row = QHBoxLayout(); row.addWidget(QLabel(tr('Author')))
+                self.author = QLineEdit(); self.author.setPlaceholderText(tr('Optional'))
+                row.addWidget(self.author, 1); form.addLayout(row)
+            from PySide6.QtWidgets import QCheckBox
+            self.ocr = QCheckBox(tr('Recognize text in scanned pages (Arabic + English)'))
+            self.ocr.setChecked(bool(images))
+            form.addWidget(self.ocr)
+            note = QLabel(tr('Tip: for scanned books or photos, turn on text recognition and choose "Reflowable text" to get a book you can resize and search.'))
+            note.setObjectName('hint'); note.setWordWrap(True); form.addWidget(note)
+        lay.addWidget(card)
+        box, _ = _buttons(self, tr('Convert'))
+        lay.addWidget(box)
+
+    def options(self):
+        if self.page is not None:
+            return {'epub_page': self.page.currentData()}
+        return {'epub_mode': self.mode.currentData(), 'epub_lang': self.lang.currentData(),
+                'epub_title': self.title.text() if self.title else '', 'epub_author': self.author.text() if self.author else '',
+                'epub_ocr': bool(self.ocr.isChecked())}
+
+
 # ===================================================================== entry point
 def ask_action_options(key, paths, parent=None):
     """Options for the 1.9 tools. Returns {} (no options), a dict, or None (cancelled)."""
@@ -478,6 +540,8 @@ def ask_action_options(key, paths, parent=None):
         dialog = SignatureDialog(paths, 'pdf' if key == 'sign_pdf' else 'image', parent)
     elif key in ('ocr_image_text', 'extract_pdf_text', 'ocr_pdf_text'):
         dialog = OcrChoiceDialog(paths, key, parent)
+    elif key in ('pdf_epub', 'epub_pdf', 'images_epub'):
+        dialog = EpubDialog(paths, key, parent)
     elif key == 'compress_media':
         from media_compress_dialog import MediaCompressDialog
         dialog = MediaCompressDialog(paths, parent)

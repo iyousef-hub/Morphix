@@ -97,6 +97,15 @@ def execute(action, paths, out_dir, progress, options=None):
         return tools_engine.sign_pdf(paths, out_dir, progress.emit, signature=options['signature'],
                                      box=options['box'], pages=options.get('pages', 'current'),
                                      page_index=int(options.get('page_index', 0)))
+    if action in ('pdf_epub', 'epub_pdf', 'images_epub'):
+        import epub_engine
+        if action == 'epub_pdf':
+            return epub_engine.epub_to_pdf(paths, out_dir, progress.emit, page=options.get('epub_page', 'a5'), status=status)
+        common = dict(language=options.get('epub_lang', 'auto'), title=options.get('epub_title', ''),
+                      author=options.get('epub_author', ''), ocr=bool(options.get('epub_ocr')), status=status)
+        if action == 'images_epub':
+            return epub_engine.images_to_epub(paths, out_dir, progress.emit, mode=options.get('epub_mode', 'fixed'), **common)
+        return epub_engine.pdf_to_epub(paths, out_dir, progress.emit, mode=options.get('epub_mode', 'reflow'), **common)
     if action == 'sign_images':
         return tools_engine.sign_images(paths, out_dir, progress.emit, signature=options['signature'],
                                         box=options['box'])
@@ -107,7 +116,9 @@ def execute(action, paths, out_dir, progress, options=None):
                                       page_size=options.get('page_size', 'a4'),
                                       quality=options.get('scan_quality', 'balanced'),
                                       ocr=bool(options.get('scan_ocr')), id_card=bool(options.get('id_card')),
-                                      output=options.get('scan_output', 'pdf'), status=status)
+                                      output=options.get('scan_output', 'pdf'), status=status,
+                                      straighten=bool(options.get('scan_straighten')),
+                                      trim=bool(options.get('scan_trim')), margin=options.get('scan_margin', 'none'))
     if action == 'read_qr':
         import scan_engine
         return scan_engine.read_qr_codes(paths, out_dir, progress.emit)

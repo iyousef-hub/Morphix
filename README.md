@@ -5,6 +5,7 @@ Morphix is a local-first file toolkit with a blue desktop Quick Wheel and a comp
 ### What works in the source project
 
 - PDF: merge PDFs and images together in a user-confirmed order (with all PDF pages preserved), bounded single-range extraction, multi-part separation with + row controls, page-to-image export, compression, crop, rotation, selectable-text extraction, Arabic/English OCR of scanned PDFs into `.txt`, and **make scanned PDFs searchable**.
+- **EPUB**: PDF → EPUB (Kindle-ready, Arabic/English and popular languages, right-to-left books), several images or PDFs → one EPUB, and EPUB → PDF.
 - Images: format conversions, combine into one PDF, compression, resize, Arabic/English text OCR, and visual crop plus free-angle rotation (with rule-of-thirds guides).
 - Office: convert Word / PowerPoint / Excel / ODF documents into PDF through LibreOffice; the **build scripts require LibreOffice on the developer's build computer and embed it into the output app**.
 - Video/audio: convert and merge using bundled imageio-ffmpeg executable.

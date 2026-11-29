@@ -1,3 +1,22 @@
+## v1.12.0 — EPUB books, accurate Arabic + English OCR, a better scanner
+
+- **EPUB**: PDF → EPUB (reflowable text or fixed pages), several images / PDFs → one EPUB, EPUB → PDF (A5, A4,
+  Letter or Kindle page size, contents kept as bookmarks). EPUB 3 with an EPUB 2 table of contents for older Kindles,
+  cover, pictures, running headers and page numbers removed, two-column pages read column by column, paragraphs rebuilt
+  from lines, chapters from the PDF outline (or the biggest headings). Language detection for Arabic, Persian, Urdu,
+  Hebrew, Latin-script languages, Russian, Ukrainian, Greek, Hindi, Bengali, Thai, Chinese, Japanese and Korean;
+  right-to-left books get `dir="rtl"` and a right-to-left page progression, and every paragraph has its own direction.
+  Fixes for text that PDFs store badly: lam-alef ligatures, Arabic stuck to numbers or Latin words, ligatures such as ﬂ.
+- **OCR**: pictures are prepared first (size normalised to a readable text height, shadows divided out, noise removed,
+  tilt corrected, white margin); the reading order of Arabic lines is rebuilt from word positions (it used to come out
+  reversed); reversed letters in mixed Arabic + English lines are corrected; lines the page reader skipped are read one
+  by one at several sizes; short or doubtful results are read a second time from a black-and-white copy. Searchable PDF
+  and the scanner now write the hidden text layer word by word in logical order (Arabic search works).
+- **Scanner**: sheet finding by straight-line fitting and edge support (pale paper on a pale table); looks Magic colour,
+  Soft black & white, Pencil & light ink; Black & white uses a Sauvola local threshold; brightness, contrast, sharpness
+  and fine straighten per page; automatic text straightening; trim empty margins; A5 and Legal; margin choice; text
+  file output.
+
 ## v1.11.0 — Video & audio compression, all tools in the hub
 
 - **Compress video and audio** (one file or many): *Recommended* (CRF 24, up to 1080p, AAC 128k), *Choose the

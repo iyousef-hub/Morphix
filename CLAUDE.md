@@ -17,7 +17,7 @@ Owner: Yousef A. Alghamdi (GitHub `iyousef-hub`). Speaks Saudi Arabic; answer in
 
 ## What Morphix is
 
-A local-first file toolkit in Python + PySide6 (version in `VERSION`, 1.11.0 as of Nov 2026). Select files in
+A local-first file toolkit in Python + PySide6 (version in `VERSION`, 1.12.0 as of Nov 2026). Select files in
 Finder / Explorer / a Linux file manager, press ⌘⇧M / Ctrl+Shift+M, and the **Action Hub** (wheel, square, rectangle or
 bar) shows the tools for that kind of file. **Studio** is the full window. Arabic and English interface
 (`i18n.py`, `i18n_ar.py`), IBM Plex Sans Arabic font, blue accent `#3896FF`.

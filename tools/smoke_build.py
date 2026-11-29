@@ -42,6 +42,12 @@ def samples(w: Path):
     ImageDraw.Draw(formula).text((30, 30), 'E = mc2', fill='black', font=font)
     formula.save(w / 'formula.png')
     Image.new('RGB', (400, 300), (40, 120, 200)).save(w / 'photo.jpg')
+    import zipfile  # a tiny EPUB to convert back to PDF
+    with zipfile.ZipFile(w / 'book.epub', 'w') as z:
+        z.writestr(zipfile.ZipInfo('mimetype'), 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
+        z.writestr('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr('c.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>')
+        z.writestr('c.xhtml', '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><h1>Smoke</h1><p>Morphix EPUB smoke test.</p></body></html>')
     sig = Image.new('RGBA', (200, 80), (0, 0, 0, 0))
     ImageDraw.Draw(sig).line([(10, 60), (60, 10), (110, 60), (190, 20)], fill=(20, 40, 160, 255), width=6)
     sig.save(w / 'sig.png')
@@ -81,6 +87,9 @@ def main():
         ('trim_media', [s('c.mkv')], {'trim_start': '0:00.5', 'trim_end': '0:02', 'trim_exact': True}),
         ('trim_media', [s('d.wav')], {'trim_start': '0:01', 'trim_end': '0:02', 'trim_exact': False}),
         ('pdf_word', [s('a.pdf')], {}),
+        ('pdf_epub', [s('a.pdf')], {'epub_mode': 'reflow', 'epub_lang': 'auto'}),
+        ('images_epub', [s('photo.jpg'), s('text.png')], {'epub_mode': 'fixed'}),
+        ('epub_pdf', [s('book.epub')], {'epub_page': 'a5'}),
         ('organize_pdf', [s('a.pdf')], {'pages': [[2, 0], [0, 90]]}),
         ('sign_pdf', [s('a.pdf')], {'signature': s('sig.png'), 'box': [0.6, 0.8, 0.3], 'pages': 'all', 'page_index': 0}),
         ('sign_images', [s('photo.jpg'), s('text.png')], {'signature': s('sig.png'), 'box': [0.5, 0.5, 0.3]}),

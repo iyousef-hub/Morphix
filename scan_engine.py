@@ -13,8 +13,8 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-FILTERS = ('original', 'enhanced', 'gray', 'bw')
-PAGE_SIZES = {'a4': (595.28, 841.89), 'letter': (612.0, 792.0)}
+FILTERS = ('original', 'enhanced', 'magic', 'gray', 'bw', 'soft_bw', 'pencil')
+PAGE_SIZES = {'a4': (595.28, 841.89), 'a5': (419.53, 595.28), 'letter': (612.0, 792.0), 'legal': (612.0, 1008.0)}
 # quality → (longest side in pixels, JPEG quality)
 QUALITY = {'high': (3300, 90), 'balanced': (2400, 80), 'small': (1700, 66)}
 ID_CARD_MM = (85.6, 53.98)
@@ -69,8 +69,8 @@ def _quad_ok(quad, w, h, min_area=0.18):
     return min(sides) > 0.15 * min(w, h)
 
 
-def _candidates(gray):
-    """Edge maps that tend to show a sheet's outline in different lighting."""
+def _candidates(gray, rgb=None):
+    """Maps that tend to show a sheet's outline in different lighting and on different tables."""
     import cv2
     import numpy as np
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
@@ -81,11 +81,109 @@ def _candidates(gray):
     # a bright sheet on a darker surface
     _, th = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     yield cv2.morphologyEx(th, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9)))
+    # a pale sheet on a pale table: how far each pixel is from the colour of the picture's border
+    if rgb is not None:
+        lab = cv2.cvtColor(cv2.GaussianBlur(rgb, (7, 7), 0), cv2.COLOR_RGB2LAB).astype('float32')
+        h, w = gray.shape
+        m = max(2, int(0.03 * min(h, w)))
+        border = np.concatenate([lab[:m].reshape(-1, 3), lab[-m:].reshape(-1, 3),
+                                 lab[:, :m].reshape(-1, 3), lab[:, -m:].reshape(-1, 3)])
+        centre = np.median(border, axis=0)
+        dist = np.linalg.norm(lab - centre, axis=2)
+        dist = cv2.normalize(dist, None, 0, 255, cv2.NORM_MINMAX).astype('uint8')
+        _, th2 = cv2.threshold(dist, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        yield cv2.morphologyEx(th2, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15)))
+    # soft edges: low thresholds on a stronger blur
+    soft = cv2.GaussianBlur(gray, (0, 0), 3)
+    edges = cv2.Canny(soft, 8, 30)
+    yield cv2.dilate(edges, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)), iterations=2)
+
+
+def _edge_support(gray, q):
+    """How much real edge lies along the four sides of a quad (0…1)."""
+    import cv2
+    import numpy as np
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    mag = cv2.GaussianBlur(cv2.magnitude(gx, gy), (0, 0), 1.5)
+    h, w = gray.shape
+    total, n = 0.0, 0
+    for i in range(4):
+        p, r = q[i], q[(i + 1) % 4]
+        length = int(np.linalg.norm(r - p))
+        if length < 10:
+            continue
+        xs = np.clip(np.linspace(p[0], r[0], length).astype(int), 0, w - 1)
+        ys = np.clip(np.linspace(p[1], r[1], length).astype(int), 0, h - 1)
+        # a few pixels either side: the corner estimate is not exact
+        best = np.zeros(length, 'float32')
+        for dx, dy in ((0, 0), (3, 0), (-3, 0), (0, 3), (0, -3)):
+            best = np.maximum(best, mag[np.clip(ys + dy, 0, h - 1), np.clip(xs + dx, 0, w - 1)])
+        total += float(np.mean(best > 18))
+        n += 1
+    return total / n if n else 0.0
+
+
+def _intersect(l1, l2):
+    import numpy as np
+    (r1, t1), (r2, t2) = l1, l2
+    a = np.array([[np.cos(t1), np.sin(t1)], [np.cos(t2), np.sin(t2)]], dtype='float64')
+    if abs(np.linalg.det(a)) < 1e-6:
+        return None
+    return np.linalg.solve(a, np.array([r1, r2], dtype='float64'))
+
+
+def _line_quads(gray):
+    """Quads built from the strongest straight lines (works when paper and table are almost the same colour)."""
+    import cv2
+    import numpy as np
+    h, w = gray.shape
+    for sigma, lo, hi, votes in ((2.5, 6, 24, 0.22), (3.5, 3, 10, 0.12), (3.5, 2, 6, 0.16), (2.0, 3, 10, 0.12)):
+        edges = cv2.Canny(cv2.GaussianBlur(gray, (0, 0), sigma), lo, hi)
+        yield from _quads_from_edges(edges, h, w, votes)
+
+
+def _quads_from_edges(edges, h, w, votes=0.22):
+    import cv2
+    import numpy as np
+    lines = cv2.HoughLines(edges, 1, np.pi / 180, int(votes * min(h, w)))
+    if lines is None:
+        return
+    lines = [tuple(l[0]) for l in lines[:120]]
+    horiz, vert = [], []
+    for rho, theta in lines:
+        deg = np.degrees(theta) % 180
+        (horiz if abs(deg - 90) < 38 else vert if (deg < 38 or deg > 142) else []).append((rho, theta))
+
+    def pick(group, n=5):
+        chosen = []
+        for rho, theta in group:
+            if all(abs(rho - r) > 0.04 * max(h, w) or abs(theta - t) > 0.12 for r, t in chosen):
+                chosen.append((rho, theta))
+            if len(chosen) >= n:
+                break
+        return chosen
+
+    horiz, vert = pick(horiz), pick(vert)
+    for i in range(len(horiz)):
+        for j in range(i + 1, len(horiz)):
+            for k in range(len(vert)):
+                for m in range(k + 1, len(vert)):
+                    pts = [_intersect(a, b) for a, b in ((horiz[i], vert[k]), (horiz[i], vert[m]),
+                                                         (horiz[j], vert[m]), (horiz[j], vert[k]))]
+                    if any(p is None for p in pts):
+                        continue
+                    q = _order(np.array(pts))
+                    if (q[:, 0].min() < -0.02 * w or q[:, 1].min() < -0.02 * h or
+                            q[:, 0].max() > 1.02 * w or q[:, 1].max() > 1.02 * h):
+                        continue
+                    yield q
 
 
 def find_document(rgb):
     """Return (corners, found). Corners are 4 [x, y] pairs from 0 to 1 (TL, TR, BR, BL).
 
+    Several outline maps are tried; the quad with the most real edge along its sides wins.
     When no sheet stands out, the whole picture is used (found = False).
     """
     import cv2
@@ -96,8 +194,8 @@ def find_document(rgb):
         if scale < 1 else rgb
     h, w = small.shape[:2]
     gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
-    best, best_area = None, 0
-    for edges in _candidates(gray):
+    options = []
+    for edges in _candidates(gray, small):
         contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for c in sorted(contours, key=cv2.contourArea, reverse=True)[:6]:
             if cv2.contourArea(c) < 0.18 * w * h:
@@ -119,13 +217,18 @@ def find_document(rgb):
             if touching >= 3:
                 continue
             if _quad_ok(q, w, h):
-                area = cv2.contourArea(q)
-                if area > best_area:
-                    best, best_area = q, area
-        if best is not None:
-            break
-    if best is None:
+                area = cv2.contourArea(q) / (w * h)
+                options.append((0.75 * _edge_support(gray, q) + 0.25 * min(1.0, area / 0.6), q))
+    for q in _line_quads(gray):
+        margin = 0.012 * max(w, h)
+        if sum(1 for x, y in q if x < margin or y < margin or x > w - margin or y > h - margin) >= 3:
+            continue
+        if _quad_ok(q, w, h):
+            area = cv2.contourArea(q.astype('float32')) / (w * h)
+            options.append((0.75 * _edge_support(gray, q) + 0.25 * min(1.0, area / 0.6), q))
+    if not options:
         return full_corners(), False
+    best = max(options, key=lambda o: o[0])[1]
     norm = [[float(x) / w, float(y) / h] for x, y in _order(best)]
     return [[min(1.0, max(0.0, x)), min(1.0, max(0.0, y))] for x, y in norm], True
 
@@ -273,36 +376,25 @@ def _stretch(channel, low=1.0, high=99.5):
     return np.clip(out, 0, 255).astype('uint8')
 
 
-def apply_filter(rgb, name):
-    """Return the page with the chosen look. Black & white comes back as a 2-D array."""
+def _sauvola(flat, k=0.3):
+    """Local black-and-white threshold (Sauvola): robust on uneven paper and faint ink."""
     import cv2
     import numpy as np
-    if name == 'original' or name not in FILTERS:
-        return rgb
-    if name == 'enhanced':
-        planes = [_flatten_light(rgb[:, :, i]) for i in range(3)]
-        out = cv2.merge(planes)
-        out = np.dstack([_stretch(out[:, :, i], 0.5, 99.0) for i in range(3)])
-        hsv = cv2.cvtColor(out, cv2.COLOR_RGB2HSV).astype('float32')
-        hsv[:, :, 1] = np.clip(hsv[:, :, 1] * 1.25, 0, 255)
-        out = cv2.cvtColor(hsv.astype('uint8'), cv2.COLOR_HSV2RGB)
-        # gentle sharpening for crisp text
-        blur = cv2.GaussianBlur(out, (0, 0), 1.2)
-        return cv2.addWeighted(out, 1.35, blur, -0.35, 0)
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    flat = _flatten_light(gray)
-    if name == 'gray':
-        out = _stretch(flat, 0.5, 98.5)
-        blur = cv2.GaussianBlur(out, (0, 0), 1.0)
-        return cv2.addWeighted(out, 1.3, blur, -0.3, 0)
-    # black & white: adaptive threshold on the evened-out page
     h, w = flat.shape
-    block = max(15, (int(min(h, w) / 40) | 1))
-    den = cv2.medianBlur(flat, 3)
-    bw = cv2.adaptiveThreshold(den, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, block, 12)
-    # drop isolated specks
-    inv = 255 - bw
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(inv, 8)
+    win = max(15, (min(h, w) // 30) | 1)
+    f = flat.astype('float32')
+    mean = cv2.boxFilter(f, -1, (win, win))
+    sq = cv2.boxFilter(f * f, -1, (win, win))
+    std = np.sqrt(np.maximum(sq - mean * mean, 0))
+    thr = mean * (1 + k * (std / 128.0 - 1))
+    return np.where(f > thr, 255, 0).astype('uint8')
+
+
+def _remove_specks(bw):
+    import cv2
+    import numpy as np
+    h, w = bw.shape
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(255 - bw, 8)
     tiny = max(2, int(h * w / 2_000_000))
     mask = np.isin(labels, np.where(stats[:, cv2.CC_STAT_AREA] <= tiny)[0])
     mask[labels == 0] = False
@@ -310,12 +402,120 @@ def apply_filter(rgb, name):
     return bw
 
 
-def process_page(path, page, max_side=None, preview=False):
-    """One page (dict: path, corners, rotation, filter) → finished numpy image."""
-    rgb = load_rgb(path, max_side=1600 if preview else None)
+def apply_filter(rgb, name, adjust=None):
+    """Return the page with the chosen look. Black & white comes back as a 2-D array.
+
+    ``adjust``: {'brightness': -100…100, 'contrast': -100…100, 'sharpen': 0…100}.
+    """
+    import cv2
+    import numpy as np
+    adjust = adjust or {}
+    bright = float(adjust.get('brightness', 0))
+    contrast = float(adjust.get('contrast', 0))
+    sharpen = float(adjust.get('sharpen', 0))
+    if name not in FILTERS:
+        name = 'original'
+    if name == 'original':
+        out = rgb
+    elif name in ('enhanced', 'magic'):
+        planes = [_flatten_light(rgb[:, :, i]) for i in range(3)]
+        out = cv2.merge(planes)
+        out = np.dstack([_stretch(out[:, :, i], 0.5, 99.0 if name == 'enhanced' else 96.0) for i in range(3)])
+        hsv = cv2.cvtColor(out, cv2.COLOR_RGB2HSV).astype('float32')
+        hsv[:, :, 1] = np.clip(hsv[:, :, 1] * (1.25 if name == 'enhanced' else 1.5), 0, 255)
+        out = cv2.cvtColor(hsv.astype('uint8'), cv2.COLOR_HSV2RGB)
+        if name == 'magic':      # whiter paper, darker ink: levels, then a little curve
+            x = out.astype('float32') / 255.0
+            out = np.clip(255 * np.clip((x - 0.10) / 0.80, 0, 1) ** 1.25, 0, 255).astype('uint8')
+        blur = cv2.GaussianBlur(out, (0, 0), 1.2)
+        out = cv2.addWeighted(out, 1.35, blur, -0.35, 0)
+    else:
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        flat = _flatten_light(gray)
+        if name == 'gray':
+            out = _stretch(flat, 0.5, 98.5)
+            blur = cv2.GaussianBlur(out, (0, 0), 1.0)
+            out = cv2.addWeighted(out, 1.3, blur, -0.3, 0)
+        elif name == 'pencil':   # faint pencil / light ink: local contrast boost
+            clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+            out = _stretch(clahe.apply(flat), 1.0, 97.0)
+        else:
+            # black & white: local threshold on the evened-out page; brightness thins or thickens the ink
+            k = (0.3 if name == 'bw' else 0.15) - bright / 400.0
+            return _remove_specks(_sauvola(flat, max(0.02, min(0.6, k))))
+    if bright or contrast:
+        a = 1.0 + contrast / 100.0 * (1.0 if contrast < 0 else 2.0)
+        out = np.clip((out.astype('float32') - 128.0) * a + 128.0 + bright * 1.2, 0, 255).astype('uint8')
+    if sharpen > 0:
+        blur = cv2.GaussianBlur(out, (0, 0), 1.4)
+        out = cv2.addWeighted(out, 1 + sharpen / 60.0, blur, -sharpen / 60.0, 0)
+    return out
+
+
+def straighten(rgb, limit=8.0):
+    """Turn the page by the small angle that makes its text lines horizontal (reads the lines, not the corners)."""
+    import cv2
+    import numpy as np
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) if rgb.ndim == 3 else rgb
+    try:
+        from ocr_engine import _deskew_angle
+        angle = _deskew_angle(gray)
+    except Exception:
+        return rgb
+    if not 0.25 <= abs(angle) <= limit:
+        return rgb
+    h, w = gray.shape
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    return cv2.warpAffine(rgb, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
+def rotate_fine(rgb, degrees):
+    import cv2
+    if not degrees:
+        return rgb
+    h, w = rgb.shape[:2]
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), -float(degrees), 1.0)
+    return cv2.warpAffine(rgb, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
+def trim_margins(img, keep=0.02):
+    """Cut the empty border around the content (keeps a small even margin). Works on colour and 2-D pages."""
+    import cv2
+    import numpy as np
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY) if img.ndim == 3 else img
+    h, w = gray.shape
+    flat = _flatten_light(gray)
+    _, ink = cv2.threshold(cv2.GaussianBlur(flat, (0, 0), 1.2), 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((2, 2), 'uint8'))
+    if cv2.countNonZero(ink) < 0.003 * h * w:
+        return img
+    ys, xs = np.where(ink > 0)
+    x0, x1 = np.percentile(xs, 0.2), np.percentile(xs, 99.8)
+    y0, y1 = np.percentile(ys, 0.2), np.percentile(ys, 99.8)
+    pad_x, pad_y = max(6, keep * w), max(6, keep * h)
+    x0, x1 = int(max(0, x0 - pad_x)), int(min(w, x1 + pad_x))
+    y0, y1 = int(max(0, y0 - pad_y)), int(min(h, y1 + pad_y))
+    if (x1 - x0) < 0.15 * w or (y1 - y0) < 0.08 * h:
+        return img
+    return img[y0:y1, x0:x1]
+
+
+def render_page(rgb, page, max_side=None):
+    """Photo (numpy RGB) + page settings → finished page. Shared by the live preview and the final file."""
     flat = flatten(rgb, page.get('corners') or full_corners(), max_side=max_side)
     flat = rotate(flat, page.get('rotation', 0))
-    return apply_filter(flat, page.get('filter', 'enhanced'))
+    if page.get('straighten'):
+        flat = straighten(flat)
+    if page.get('fine'):
+        flat = rotate_fine(flat, page['fine'])
+    if page.get('trim'):
+        flat = trim_margins(flat)
+    return apply_filter(flat, page.get('filter', 'enhanced'), page.get('adjust'))
+
+
+def process_page(path, page, max_side=None, preview=False):
+    """One page (dict: path, corners, rotation, filter, adjust, fine, straighten, trim) → finished numpy image."""
+    return render_page(load_rgb(path, max_side=1600 if preview else None), page, max_side=max_side)
 
 
 # --------------------------------------------------------------------- output
@@ -349,12 +549,10 @@ def _ocr_overlay(doc_page, img, rect):
     tess = find_tessdata()
     if tess is None:
         raise RuntimeError('OCR language data missing (ara.traineddata and eng.traineddata).')
-    pil = Image.fromarray(img).convert('RGB')
-    if max(pil.size) > 3000:
-        pil.thumbnail((3000, 3000))
-    buf = io.BytesIO(); pil.save(buf, 'PNG')
-    pix = fitz.Pixmap(buf.getvalue())
-    with fitz.open('pdf', pix.pdfocr_tobytes(language='ara+eng', tessdata=str(tess))) as ocr:
+    import numpy as np
+    from ocr_engine import ocr_layer_pdf
+    rgb = np.asarray(Image.fromarray(img).convert('RGB'))
+    with fitz.open('pdf', ocr_layer_pdf(rgb, tess)) as ocr:
         src = ocr[0]
         for xref, *_ in src.get_images(full=True):
             try:
@@ -364,8 +562,11 @@ def _ocr_overlay(doc_page, img, rect):
         doc_page.show_pdf_page(rect, ocr, 0, overlay=True)
 
 
+MARGINS = {'none': 0.0, 'small': 14.0, 'normal': 36.0}
+
+
 def build_scan(pages, out_dir, progress=None, *, name='Scan', page_size='a4', quality='balanced',
-               ocr=False, id_card=False, output='pdf', status=None):
+               ocr=False, id_card=False, output='pdf', status=None, straighten=False, trim=False, margin='none'):
     """Turn the pages into one PDF (or images). Returns the files written."""
     import pymupdf as fitz
     from core_ops import unique_path
@@ -376,12 +577,31 @@ def build_scan(pages, out_dir, progress=None, *, name='Scan', page_size='a4', qu
     out_dir.mkdir(parents=True, exist_ok=True)
     safe = ''.join(c for c in str(name) if c not in '\\/:*?"<>|').strip() or 'Scan'
     n = len(pages)
+    pages = [{**p, 'straighten': straighten or p.get('straighten'), 'trim': trim or p.get('trim')} for p in pages]
+    pad = MARGINS.get(margin, 0.0)
 
     def tick(i, label=None):
         if progress:
             progress(round(i * 100 / max(n, 1)))
         if status and label:
             status(label)
+
+    if output == 'text':
+        import numpy as np
+        from ocr_engine import ocr_array
+        parts = []
+        for i, page in enumerate(pages, 1):
+            img = process_page(page['path'], page, max_side=max_side)
+            if img.ndim == 2:
+                img = np.dstack([img] * 3)
+            text = ocr_array(img)
+            parts.append((f'===== Page {i} =====\n' if n > 1 else '') + text)
+            tick(i, f'{i}/{n}')
+        if not any(p.strip() for p in parts):
+            raise ValueError('No text was recognized in the scanned pages.')
+        dest = unique_path(out_dir, f'{safe}.txt')
+        dest.write_text('\n\n'.join(parts) + '\n', encoding='utf-8-sig')
+        return [dest]
 
     if output == 'images':
         from PIL import Image
@@ -418,7 +638,7 @@ def build_scan(pages, out_dir, progress=None, *, name='Scan', page_size='a4', qu
             h, w = img.shape[:2]
             pw, ph = _page_rect(page_size, w, h)
             pdf_page = doc.new_page(width=pw, height=ph)
-            s = min(pw / w, ph / h)
+            s = min((pw - 2 * pad) / w, (ph - 2 * pad) / h)
             iw, ih = w * s, h * s
             rect = fitz.Rect((pw - iw) / 2, (ph - ih) / 2, (pw + iw) / 2, (ph + ih) / 2)
             data, _ = _encode(img, jpeg_q)
