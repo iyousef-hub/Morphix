@@ -349,12 +349,10 @@ def _ocr_overlay(doc_page, img, rect):
     tess = find_tessdata()
     if tess is None:
         raise RuntimeError('OCR language data missing (ara.traineddata and eng.traineddata).')
-    pil = Image.fromarray(img).convert('RGB')
-    if max(pil.size) > 3000:
-        pil.thumbnail((3000, 3000))
-    buf = io.BytesIO(); pil.save(buf, 'PNG')
-    pix = fitz.Pixmap(buf.getvalue())
-    with fitz.open('pdf', pix.pdfocr_tobytes(language='ara+eng', tessdata=str(tess))) as ocr:
+    import numpy as np
+    from ocr_engine import ocr_layer_pdf
+    rgb = np.asarray(Image.fromarray(img).convert('RGB'))
+    with fitz.open('pdf', ocr_layer_pdf(rgb, tess)) as ocr:
         src = ocr[0]
         for xref, *_ in src.get_images(full=True):
             try:
