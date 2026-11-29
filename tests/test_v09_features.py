@@ -38,7 +38,7 @@ def test_context_offers_merge_for_pdf_plus_images_but_not_other_mixed(tmp_path):
     exec(compile(Module(body=funcs, type_ignores=[]), 'main_actions', 'exec'),ns)
     pdf=tmp_path/'p.pdf';pdf.write_bytes(b'%PDF-1.4 hello')
     img=tmp_path/'q.png';Image.new('RGB',(2,2)).save(img)
-    assert ns['supported_actions']([str(pdf),str(img)])==['merge_pdf','merge_optimize','zip_files','tar_gz_files','rar_files']
+    assert ns['supported_actions']([str(pdf),str(img)])==['merge_pdf','merge_optimize','images_epub','zip_files','tar_gz_files','rar_files']
     other=tmp_path/'track.mp3';other.write_bytes(b'fake')
     assert ns['supported_actions']([str(pdf),str(other)])==['zip_files','tar_gz_files','rar_files']
     single=ns['supported_actions']([str(pdf)])

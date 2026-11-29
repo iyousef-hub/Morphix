@@ -24,11 +24,13 @@ from PySide6.QtWidgets import (QWidget, QApplication, QDialog, QVBoxLayout, QHBo
     QSystemTrayIcon, QMenu, QMessageBox, QCheckBox, QFrame, QSpinBox, QSlider)
 
 PROFILES = {
-    'pdf_single': ('One PDF', ['ocr_searchable_pdf','organize_pdf','sign_pdf','optimize_pdf','pdf_word','extract_pdf_text','pdf_png_zip','split_pdf','visual_pdf']),
-    'pdf_image_mix': ('PDF + Images', ['merge_pdf','merge_optimize','zip_files','tar_gz_files','rar_files']),
-    'pdf_multi': ('Multiple PDFs', ['merge_pdf','merge_optimize','sign_pdf','ocr_searchable_pdf','optimize_pdf','extract_pdf_text','pdf_png_zip','zip_files']),
-    'image_single': ('One image', ['scan_document','heic_jpg','remove_bg','images_pdf','ocr_image_text','sign_images','visual_image','image_compress','image_jpg','more_actions']),
-    'image_multi': ('Multiple images', ['scan_document','heic_jpg','images_pdf','remove_bg','sign_images','ocr_image_text','image_jpg','image_compress','zip_files']),
+    'pdf_single': ('One PDF', ['ocr_searchable_pdf','organize_pdf','sign_pdf','optimize_pdf','pdf_word','pdf_epub','extract_pdf_text','pdf_png_zip','split_pdf','visual_pdf']),
+    'pdf_image_mix': ('PDF + Images', ['merge_pdf','merge_optimize','images_epub','zip_files','tar_gz_files','rar_files']),
+    'pdf_multi': ('Multiple PDFs', ['merge_pdf','merge_optimize','sign_pdf','pdf_epub','ocr_searchable_pdf','optimize_pdf','extract_pdf_text','pdf_png_zip']),
+    'image_single': ('One image', ['scan_document','heic_jpg','remove_bg','images_pdf','images_epub','ocr_image_text','sign_images','visual_image','image_compress','image_jpg','more_actions']),
+    'image_multi': ('Multiple images', ['scan_document','heic_jpg','images_pdf','images_epub','remove_bg','sign_images','ocr_image_text','image_jpg','zip_files']),
+    'ebook_single': ('One ebook', ['epub_pdf','zip_files','tar_gz_files']),
+    'ebook_multi': ('Multiple ebooks', ['epub_pdf','zip_files','tar_gz_files']),
     'video_single': ('One video', ['compress_media','ppt_media','trim_media','transcribe_media','video_mp3','video_mp4','zip_files']),
     'video_multi': ('Multiple videos', ['compress_media','ppt_media','transcribe_media','join_video','video_mp3','video_mp4','zip_files']),
     'audio_single': ('One audio', ['compress_media','ppt_media','trim_media','transcribe_media','audio_mp3','zip_files']),
@@ -46,7 +48,7 @@ WHEEL_LABELS = {
     'separate_pdf': ('Separate PDF','split'), 'ocr_image_text': ('Extract text','text'),
     'merge_pdf': ('Merge to PDF','merge'), 'merge_optimize': ('Merge + Compress','merge'),
     'visual_pdf': ('Edit PDF','edit'), 'visual_image': ('Crop & rotate','edit'),
-    'images_pdf': ('Make PDF','pdf'), 'image_jpg': ('To JPG','image'),
+    'images_pdf': ('Make PDF','pdf'), 'images_epub': ('Make EPUB','book'), 'pdf_epub': ('To EPUB','book'), 'epub_pdf': ('EPUB → PDF','pdf'), 'image_jpg': ('To JPG','image'),
     'image_png': ('To PNG','image'), 'image_webp': ('To WebP','image'),
     'image_compress': ('Compress','compress'), 'image_resize': ('Resize','resize'),
     'video_mp3': ('Extract audio','audio'), 'video_mp4': ('To MP4','video'),
@@ -280,6 +282,9 @@ def _draw_action_icon(p, x, y, kind, color):
         p.drawRoundedRect(QRectF(-10, -12, 20, 24), 2, 2)
         f=QFont('Arial', 8, QFont.Bold);p.setFont(f)
         p.drawText(QRectF(-11,-6,22,17), Qt.AlignCenter, {'pdf':'PDF','text':'TXT','zip':'ZIP'}[kind])
+    elif kind == 'book':
+        p.drawRoundedRect(QRectF(-12,-11,24,22), 2,2)
+        p.drawLine(-4,-11,-4,11);p.drawLine(0,-5,7,-5);p.drawLine(0,0,7,0)
     elif kind == 'merge':
         p.drawRoundedRect(QRectF(-11,-9,15,19), 2,2)
         p.drawRoundedRect(QRectF(-3,-12,15,19), 2,2)
@@ -1670,7 +1675,7 @@ class QuickWheelController(QObject):
             self.notify('Morphix', tr('Select one or more files in Finder, then try again.'))
             return
         self._dismiss_hub()
-        if action in ('merge_pdf', 'merge_optimize', 'images_pdf', 'docs_merge_pdf', 'xlsx_merge') and len(paths) > 1:
+        if action in ('merge_pdf', 'merge_optimize', 'images_pdf', 'images_epub', 'docs_merge_pdf', 'xlsx_merge') and len(paths) > 1:
             from merge_order_dialog import ask_merge_order
             ordered = ask_merge_order(paths)
             if ordered is None:

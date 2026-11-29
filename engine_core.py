@@ -97,6 +97,15 @@ def execute(action, paths, out_dir, progress, options=None):
         return tools_engine.sign_pdf(paths, out_dir, progress.emit, signature=options['signature'],
                                      box=options['box'], pages=options.get('pages', 'current'),
                                      page_index=int(options.get('page_index', 0)))
+    if action in ('pdf_epub', 'epub_pdf', 'images_epub'):
+        import epub_engine
+        if action == 'epub_pdf':
+            return epub_engine.epub_to_pdf(paths, out_dir, progress.emit, page=options.get('epub_page', 'a5'), status=status)
+        common = dict(language=options.get('epub_lang', 'auto'), title=options.get('epub_title', ''),
+                      author=options.get('epub_author', ''), ocr=bool(options.get('epub_ocr')), status=status)
+        if action == 'images_epub':
+            return epub_engine.images_to_epub(paths, out_dir, progress.emit, mode=options.get('epub_mode', 'fixed'), **common)
+        return epub_engine.pdf_to_epub(paths, out_dir, progress.emit, mode=options.get('epub_mode', 'reflow'), **common)
     if action == 'sign_images':
         return tools_engine.sign_images(paths, out_dir, progress.emit, signature=options['signature'],
                                         box=options['box'])

@@ -23,7 +23,7 @@ GROUPS = (
     ('Edit & organize', ('visual_pdf', 'visual_image', 'organize_pdf', 'rotate_pdf', 'crop_pdf', 'delete_pdf_pages',
                          'split_pdf', 'extract_pdf_pages', 'separate_pdf', 'image_rotate', 'image_crop',
                          'image_resize', 'image_grayscale', 'remove_bg', 'trim_media', 'scan_document')),
-    ('Convert', ('pdf_word', 'pdf_png', 'pdf_png_zip', 'pdf_jpg_zip', 'images_pdf', 'image_png', 'image_jpg',
+    ('Convert', ('pdf_word', 'pdf_epub', 'epub_pdf', 'images_epub', 'pdf_png', 'pdf_png_zip', 'pdf_jpg_zip', 'images_pdf', 'image_png', 'image_jpg',
                  'image_webp', 'heic_jpg', 'office_pdf', 'docs_pdf_each', 'xlsx_pdf_fit', 'xlsx_csv', 'csv_xlsx',
                  'video_mp4', 'video_mp3', 'audio_mp3', 'ppt_media')),
     ('Merge & split', ('merge_pdf', 'merge_optimize', 'docs_merge_pdf', 'join_video', 'join_audio', 'xlsx_split',

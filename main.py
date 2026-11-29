@@ -60,6 +60,7 @@ ACTIONS = {
     'pdf_png_zip': 'PDF → PNG (ZIP for multi-page)', 'pdf_jpg_zip': 'PDF → JPG (ZIP for multi-page)',
     'crop_pdf': 'Crop PDF pages (margins)', 'delete_pdf_pages': 'Remove PDF pages',
     'extract_pdf_pages': 'Extract PDF page range',
+    'pdf_epub': 'PDF → EPUB (Kindle)', 'epub_pdf': 'EPUB → PDF', 'images_epub': 'Images / PDFs → one EPUB',
     'images_pdf': 'Images → single PDF', 'image_png': 'Images → PNG',
     'image_jpg': 'Images → JPG', 'image_webp': 'Images → WebP',
     'image_resize': 'Resize images (max 1920 px)',
@@ -105,14 +106,16 @@ def supported_actions(paths):
     acts = _supported_base(paths, profile)
     extra = []
     if profile == 'pdf_single':
-        extra = ['organize_pdf', 'sign_pdf', 'pdf_word']
+        extra = ['organize_pdf', 'sign_pdf', 'pdf_word', 'pdf_epub']
     elif profile == 'pdf_multi':
-        extra = ['sign_pdf', 'pdf_word']
+        extra = ['sign_pdf', 'pdf_word', 'pdf_epub', 'images_epub']
     elif profile in ('image_single', 'image_multi'):
-        extra = ['sign_images', 'read_qr']
+        extra = ['images_epub', 'sign_images', 'read_qr']
         if any(str(p).lower().endswith(('.heic', '.heif')) for p in paths):
             extra = ['heic_jpg'] + extra
         extra = ['scan_document'] + extra
+    elif profile in ('ebook_single', 'ebook_multi'):
+        extra = []
     elif profile in ('video_single', 'audio_single'):
         extra = ['compress_media', 'ppt_media', 'trim_media']
     elif profile in ('video_multi', 'audio_multi'):
@@ -130,8 +133,10 @@ def _supported_base(paths, profile):
         return ['pdf_png_zip', 'pdf_jpg_zip', 'extract_pdf_text', 'ocr_pdf_text', 'ocr_searchable_pdf', 'optimize_pdf',
                 'split_pdf', 'separate_pdf', 'visual_pdf', 'rotate_pdf', 'zip_files', 'rar_files',
                 'crop_pdf', 'delete_pdf_pages', 'extract_pdf_pages']
+    if profile in ('ebook_single', 'ebook_multi'):
+        return ['epub_pdf', 'zip_files', 'tar_gz_files']
     if profile == 'pdf_image_mix':
-        return ['merge_pdf', 'merge_optimize', 'zip_files', 'tar_gz_files', 'rar_files']
+        return ['merge_pdf', 'merge_optimize', 'images_epub', 'zip_files', 'tar_gz_files', 'rar_files']
     if profile == 'pdf_multi':
         return ['merge_pdf', 'merge_optimize', 'optimize_pdf', 'zip_files',
                 'pdf_png_zip', 'pdf_jpg_zip', 'extract_pdf_text', 'ocr_pdf_text', 'ocr_searchable_pdf', 'rar_files',
@@ -401,7 +406,7 @@ class Window(QMainWindow):
             except Exception as exc:
                 QMessageBox.warning(self, tr('Morphix · Editor unavailable'), str(exc))
             return
-        if (key in ('merge_pdf', 'merge_optimize', 'images_pdf', 'docs_merge_pdf', 'xlsx_merge') and len(paths) > 1):
+        if (key in ('merge_pdf', 'merge_optimize', 'images_pdf', 'images_epub', 'docs_merge_pdf', 'xlsx_merge') and len(paths) > 1):
             from merge_order_dialog import ask_merge_order
             paths = ask_merge_order(paths, parent=self)
             if paths is None:
