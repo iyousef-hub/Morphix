@@ -115,6 +115,18 @@ def run(folder):
             return f"{len(out['scan_pages'])} pages"
         check(f'{lang} scanner', scanner)
 
+        def camera_logic():
+            import scan_camera
+            q = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+            ac = scan_camera.AutoCapture(hold=0.4)
+            fired = [ac.update(q, True, 100.0, i * 0.2) for i in range(8)]
+            assert sum(fired) == 1, fired
+            view = track(scan_camera.LiveView())
+            view.resize(400, 300)
+            view.show(); app.processEvents()
+            return 'auto-capture ok'
+        check(f'{lang} camera', camera_logic)
+
         def qr_window():
             from qr_dialog import QrDialog
             d = track(QrDialog(text='https://github.com/iyousef-hub/Morphix'))

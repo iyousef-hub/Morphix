@@ -1,4 +1,4 @@
-# Morphix — full knowledge (version 1.12.0, Nov 2026)
+# Morphix — full knowledge (version 1.13.0, Dec 2026)
 
 Owner: Yousef A. Alghamdi (GitHub `iyousef-hub`). A local-first file toolkit in **Python + PySide6** (Qt). Nothing is uploaded.
 Select files in Finder / Explorer / a Linux file manager, press **⌘⇧M (Mac) / Ctrl+Shift+M**, and the **Action Hub** shows the
@@ -35,7 +35,7 @@ compress, resize, rotate, grayscale, crop, combine into PDF, OCR, remove backgro
 visual crop/rotate editor. Office→PDF (LibreOffice or Microsoft Office), merge to one PDF, Excel tools (fit sheets, CSV, split,
 merge, CSV→Excel). Video/audio: convert/merge, extract audio, PowerPoint-ready MP4/M4A, trim (exact or fast), **compress**
 (recommended / strength slider / target size like 25 MB, two-pass H.264), speech→text (faster-whisper, offline, resumable
-chunks). Archives: ZIP, TAR.GZ (RAR only with a licensed encoder). Document scanner (4-corner detection by edges + straight-line fitting so pale paper on a pale table works; looks Enhanced / Magic colour / Original / Gray / B&W (Sauvola) / Soft B&W / Pencil; brightness, contrast, sharpness, fine straighten, auto-straighten, trim margins; A4/A5/Letter/Legal, margins, ID card; outputs PDF, pictures or recognized text),
+chunks). Archives: ZIP, TAR.GZ (RAR only with a licensed encoder). Document scanner — live camera (`scan_camera.py`: OpenCV on the main thread, outline drawn live, `AutoCapture` takes the page when the sheet is still and sharp, shots saved with their corners), pictures for every look, Mark up & crop tab (pen / highlighter / eraser strokes in `page['marks']`, `page['crop']`, mirror, copy page, retake), many photos → one PDF (4-corner detection by edges + straight-line fitting so pale paper on a pale table works; looks Enhanced / Magic colour / Original / Gray / B&W (Sauvola) / Soft B&W / Pencil; brightness, contrast, sharpness, fine straighten, auto-straighten, trim margins; A4/A5/Letter/Legal, margins, ID card; outputs PDF, pictures or recognized text),
 **phone→computer over Wi-Fi with QR** (no internet, 8 MB resumable pieces, up to 64 GB), QR maker/reader (links, text, Wi-Fi,
 contact; PNG/SVG/PDF).
 `PROFILES` in `quickwheel.py` maps selection kind (pdf_single, pdf_multi, pdf_image_mix, image_single/multi, video/audio
@@ -73,3 +73,7 @@ Excel; v1.6 Action Hub + Arabic; v1.5 speech).
 
 ## OCR (1.12)
 `ocr_engine.py`: `prepare_image` (text height normalised to ~36 px lines, shadows divided out, denoise, deskew, white margin) → PyMuPDF Tesseract words → `_lines_from_words` rebuilds logical Arabic order (word order, reversed-letter fix, Latin runs) → skipped lines read one by one (`_best_strip_text`, several scales, majority) → optional second reading from a black-and-white copy. `ocr_layer_pdf` writes an invisible Arabic-safe text layer (IBM Plex Sans Arabic, `right_to_left=True` per Arabic word) used by searchable PDF and the scanner. Test sets: `tests/test_v112_ocr.py`, `test_v112_scan.py`, `test_v112_epub.py`.
+
+
+## Scanner 1.13 notes
+`scan_engine`: `render_geometry` (corners → turn → mirror → fine angle → trim → crop) then `apply_filter` then `draw_marks` (strokes are fractions of the page, so preview and file match). `look_previews` feeds the picture buttons. Strokes are valid only for the page shape they were drawn on (`marks_key` = `_geo_key(page)`); changing corners/turn/crop drops them. `scan_camera.CameraDialog` reads frames with `cv2.VideoCapture` on the main thread (QtMultimedia is in PySide6-Addons, not Essentials, so it is not used); macOS needs `NSCameraUsageDescription` (added in the build), the Store build declares `webcam`. Camera cannot be tested in CI: tests fake the capture object.

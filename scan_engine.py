@@ -500,17 +500,120 @@ def trim_margins(img, keep=0.02):
     return img[y0:y1, x0:x1]
 
 
-def render_page(rgb, page, max_side=None):
-    """Photo (numpy RGB) + page settings → finished page. Shared by the live preview and the final file."""
+def flip(rgb, horizontal=False, vertical=False):
+    """Mirror the page (a photo taken of a mirrored sheet, or a page scanned upside-down)."""
+    import numpy as np
+    if horizontal:
+        rgb = rgb[:, ::-1]
+    if vertical:
+        rgb = rgb[::-1]
+    return np.ascontiguousarray(rgb)
+
+
+def crop_rect(img, rect):
+    """Cut a rectangle given as fractions (x0, y0, x1, y1) of the page. Ignores nonsense rectangles."""
+    if not rect:
+        return img
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = [float(v) for v in rect]
+    x0, x1 = sorted((min(1.0, max(0.0, x0)), min(1.0, max(0.0, x1))))
+    y0, y1 = sorted((min(1.0, max(0.0, y0)), min(1.0, max(0.0, y1))))
+    a, b, c, d = int(round(x0 * w)), int(round(y0 * h)), int(round(x1 * w)), int(round(y1 * h))
+    if c - a < 12 or d - b < 12 or (a == 0 and b == 0 and c >= w and d >= h):
+        return img
+    return img[b:d, a:c]
+
+
+MARK_COLORS = {'black': (20, 20, 20), 'blue': (30, 80, 220), 'red': (215, 35, 35), 'green': (20, 150, 60),
+               'yellow': (255, 232, 40), 'pink': (255, 120, 190)}
+
+
+def draw_marks(img, marks):
+    """Pen, highlighter and eraser strokes on the finished page.
+
+    A stroke is {'t': 'pen' | 'hi' | 'erase', 'c': colour name or (r, g, b), 'w': width as a fraction of the page
+    width, 'p': [(x, y), …] as fractions of the page}.  Drawn last, so the same strokes look the same in the
+    preview and in the file whatever the resolution.
+    """
+    if not marks:
+        return img
+    import cv2
+    import numpy as np
+    h, w = img.shape[:2]
+    if img.ndim == 2 and any(m.get('t') != 'erase' for m in marks):
+        img = np.dstack([img] * 3)
+    out = img.copy()
+    for m in marks:
+        pts = [(float(x) * (w - 1), float(y) * (h - 1)) for x, y in (m.get('p') or [])]
+        if not pts:
+            continue
+        thick = max(1, int(round(float(m.get('w', 0.006)) * w)))
+        arr = np.array(pts, np.int32).reshape(-1, 1, 2)
+        kind = m.get('t', 'pen')
+        colour = m.get('c', 'black')
+        rgb = MARK_COLORS.get(colour, MARK_COLORS['black']) if isinstance(colour, str) else tuple(int(v) for v in colour)
+        if kind == 'hi':
+            mask = np.zeros((h, w), np.uint8)
+            cv2.polylines(mask, [arr], False, 255, thick, cv2.LINE_AA)
+            for x, y in arr.reshape(-1, 2):
+                cv2.circle(mask, (int(x), int(y)), thick // 2, 255, -1)
+            idx = mask > 0
+            out[idx] = (out[idx].astype('float32') * np.array(rgb, 'float32') / 255.0).astype('uint8')
+            continue
+        paint = 255 if kind == 'erase' else rgb
+        if out.ndim == 2:
+            paint = 255
+        if len(arr) > 1:
+            cv2.polylines(out, [arr], False, paint, thick, cv2.LINE_AA)
+        for x, y in arr.reshape(-1, 2):
+            cv2.circle(out, (int(x), int(y)), max(1, thick // 2), paint, -1, cv2.LINE_AA)
+    return out
+
+
+def render_geometry(rgb, page, max_side=None):
+    """Everything except the look: corners, turn, mirror, fine angle, trim, crop. Colour stays as photographed."""
     flat = flatten(rgb, page.get('corners') or full_corners(), max_side=max_side)
     flat = rotate(flat, page.get('rotation', 0))
+    if page.get('flip_h') or page.get('flip_v'):
+        flat = flip(flat, bool(page.get('flip_h')), bool(page.get('flip_v')))
     if page.get('straighten'):
         flat = straighten(flat)
     if page.get('fine'):
         flat = rotate_fine(flat, page['fine'])
     if page.get('trim'):
         flat = trim_margins(flat)
-    return apply_filter(flat, page.get('filter', 'enhanced'), page.get('adjust'))
+    if page.get('crop'):
+        flat = crop_rect(flat, page['crop'])
+    return flat
+
+
+def render_page(rgb, page, max_side=None):
+    """Photo (numpy RGB) + page settings → finished page. Shared by the live preview and the final file."""
+    flat = render_geometry(rgb, page, max_side=max_side)
+    out = apply_filter(flat, page.get('filter', 'enhanced'), page.get('adjust'))
+    return draw_marks(out, page.get('marks'))
+
+
+def look_previews(rgb, page, max_side=240):
+    """Small preview of every look for this page → {look: numpy image}. Used for the picture buttons."""
+    flat = render_geometry(rgb, {**page, 'marks': None}, max_side=max_side)
+    return {name: apply_filter(flat, name) for name in FILTERS}
+
+
+# --------------------------------------------------------------------- live camera
+def sharpness(rgb):
+    """How in focus a frame is (variance of the Laplacian on a 640 px copy). Blurry frames score under ~60."""
+    import cv2
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) if rgb.ndim == 3 else rgb
+    s = 640.0 / max(gray.shape[:2])
+    if s < 1:
+        gray = cv2.resize(gray, (int(gray.shape[1] * s), int(gray.shape[0] * s)), interpolation=cv2.INTER_AREA)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
+def corner_shift(a, b):
+    """Largest move of any corner between two sets of normalized corners (fraction of the frame)."""
+    return max(((a[i][0] - b[i][0]) ** 2 + (a[i][1] - b[i][1]) ** 2) ** 0.5 for i in range(4))
 
 
 def process_page(path, page, max_side=None, preview=False):

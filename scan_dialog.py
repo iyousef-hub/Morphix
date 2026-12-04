@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QSettings, QSize, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QBrush
-from PySide6.QtWidgets import (QSlider, QScrollArea, QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
+from PySide6.QtWidgets import (QGridLayout, QToolButton, QSlider, QScrollArea, QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -27,6 +27,13 @@ QPushButton:hover { background:#24496F; }
 QPushButton:disabled { color:#6F89AA; }
 QPushButton#primary { background:#247FE4; border-color:#55A3FB; color:white; padding:8px 18px; }
 QPushButton#look { padding:9px 10px; text-align:left; }
+QToolButton#look { background:#152C49; border:1px solid #31597F; border-radius:10px; padding:5px 4px 6px 4px; color:#EAF4FF; font-weight:600; font-size:12px; }
+QToolButton#look:hover { background:#1E3D63; }
+QToolButton#look:checked { background:#24518A; border:2px solid #4F9FF9; }
+QPushButton#tool { padding:6px 12px; }
+QPushButton#tool:checked { background:#24518A; border:2px solid #4F9FF9; }
+QPushButton#swatch { padding:0; border-radius:12px; min-width:24px; max-width:24px; min-height:24px; max-height:24px; border:2px solid #31597F; }
+QPushButton#swatch:checked { border:3px solid #FFFFFF; }
 QPushButton#look:checked, QPushButton#mode:checked { background:#24518A; border:2px solid #4F9FF9; }
 QPushButton#mode { padding:6px 14px; }
 QListWidget { background:#0E1F36; border:1px solid #284A70; border-radius:12px; padding:6px; color:#DCEBFC; outline:none; }
@@ -204,6 +211,131 @@ class ResultView(QWidget):
         p.drawImage(r, self.image)
 
 
+class EditView(QWidget):
+    """The finished page; draw on it with the pen, highlighter or eraser, or drag a rectangle to crop."""
+    stroke = Signal(dict)
+    crop_done = Signal(tuple)
+
+    COLORS = {'black': '#141414', 'blue': '#1E50DC', 'red': '#D72323', 'green': '#149640', 'yellow': '#FFE828',
+              'pink': '#FF78BE'}
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(420, 420)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CrossCursor)
+        self.image = None
+        self.tool = 'pen'            # pen · hi · erase · crop
+        self.color = 'red'
+        self.size = 4                # 1…12
+        self.pts = []                # the stroke being drawn, 0..1 inside the page
+        self.crop_box = None             # the crop being dragged: (x0, y0, x1, y1)
+        self.hover = None
+
+    def set_image(self, image):
+        self.image = image
+        self.pts, self.crop_box = [], None
+        self.update()
+
+    def width_fraction(self):
+        if self.tool == 'pen':
+            return 0.0018 * self.size + 0.0012
+        if self.tool == 'hi':
+            return 0.010 + 0.0035 * self.size
+        return 0.008 + 0.005 * self.size       # eraser
+
+    def _frame(self):
+        if self.image is None or self.image.isNull():
+            return QRectF()
+        pad = 26
+        avail = QRectF(self.rect_()).adjusted(pad, pad, -pad, -pad)
+        sc = min(avail.width() / self.image.width(), avail.height() / self.image.height())
+        w, h = self.image.width() * sc, self.image.height() * sc
+        return QRectF(avail.center().x() - w / 2, avail.center().y() - h / 2, w, h)
+
+    def rect_(self):
+        return QRectF(0, 0, self.width(), self.height())
+
+    def _norm(self, pos):
+        f = self._frame()
+        if f.isNull():
+            return None
+        return (min(1.0, max(0.0, (pos.x() - f.left()) / f.width())), min(1.0, max(0.0, (pos.y() - f.top()) / f.height())))
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.fillRect(self.rect_(), QColor('#081426'))
+        f = self._frame()
+        if f.isNull():
+            return
+        p.drawImage(f, self.image)
+        if self.pts and self.tool != 'crop':
+            colour = QColor('#FFFFFF') if self.tool == 'erase' else QColor(self.COLORS.get(self.color, '#141414'))
+            if self.tool == 'hi':
+                colour.setAlpha(120)
+            pen = QPen(colour, self.width_fraction() * f.width(), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setPen(pen)
+            pts = [QPointF(f.left() + x * f.width(), f.top() + y * f.height()) for x, y in self.pts]
+            if len(pts) == 1:
+                p.drawPoint(pts[0])
+            for a, b in zip(pts, pts[1:]):
+                p.drawLine(a, b)
+        if self.tool != 'crop' and self.hover is not None and not self.pts:
+            r = self.width_fraction() * f.width() / 2
+            p.setPen(QPen(QColor('#FFFFFF'), 1.5)); p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(f.left() + self.hover[0] * f.width(), f.top() + self.hover[1] * f.height()), r, r)
+        if self.crop_box:
+            x0, y0, x1, y1 = self.crop_box
+            box = QRectF(f.left() + min(x0, x1) * f.width(), f.top() + min(y0, y1) * f.height(),
+                         abs(x1 - x0) * f.width(), abs(y1 - y0) * f.height())
+            outside = QPainterPath(); outside.addRect(f)
+            inside = QPainterPath(); inside.addRect(box)
+            p.fillPath(outside.subtracted(inside), QColor(4, 10, 22, 165))
+            p.setPen(QPen(QColor('#4FA3FF'), 2.4, Qt.DashLine)); p.setBrush(Qt.NoBrush)
+            p.drawRect(box)
+
+    def mousePressEvent(self, e):
+        pt = self._norm(e.position())
+        if pt is None or e.button() != Qt.LeftButton:
+            return
+        if self.tool == 'crop':
+            self.crop_box = (pt[0], pt[1], pt[0], pt[1])
+        else:
+            self.pts = [pt]
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        pt = self._norm(e.position())
+        self.hover = pt
+        if pt is None:
+            return
+        if self.crop_box:
+            self.crop_box = (self.crop_box[0], self.crop_box[1], pt[0], pt[1])
+        elif self.pts:
+            last = self.pts[-1]
+            if abs(pt[0] - last[0]) + abs(pt[1] - last[1]) > 0.0015:
+                self.pts.append(pt)
+        self.update()
+
+    def leaveEvent(self, _):
+        self.hover = None
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.crop_box:
+            x0, y0, x1, y1 = self.crop_box
+            self.crop_box = None
+            if abs(x1 - x0) > 0.03 and abs(y1 - y0) > 0.03:
+                self.crop_done.emit((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
+            self.update()
+        elif self.pts:
+            pts, self.pts = self.pts, []
+            self.stroke.emit({'t': self.tool, 'c': self.color, 'w': self.width_fraction(), 'p': pts})
+            self.update()
+
+
 # ===================================================================== window
 class ScanDialog(QDialog):
     def __init__(self, paths=(), parent=None):
@@ -213,8 +345,9 @@ class ScanDialog(QDialog):
         self.settings = QSettings('Morphix', 'Morphix')
         self.setWindowTitle(tr('Morphix · Scan documents'))
         self.setStyleSheet(STYLE)
-        self.resize(1240, 800)
-        self.setMinimumSize(980, 640)
+        self.resize(1320, 860)
+        self.setMinimumSize(1100, 700)
+        self.setAcceptDrops(True)
         self.pages = []             # dicts: id, path, corners, rotation, filter, found
         self._next_id = 0
         self.cache = {}             # path → preview numpy image
@@ -222,6 +355,7 @@ class ScanDialog(QDialog):
         self._pending = []
         self._detect_timer = QTimer(self, interval=0, timeout=self._detect_next)
         self._preview_timer = QTimer(self, singleShot=True, interval=90, timeout=self._refresh_result)
+        self._look_timer = QTimer(self, singleShot=True, interval=320, timeout=self._refresh_looks)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 14)
@@ -252,16 +386,19 @@ class ScanDialog(QDialog):
         self.list.currentRowChanged.connect(self._select)
         self.list.model().rowsMoved.connect(self._reordered)
         left.addWidget(self.list, 1)
+        cam = QPushButton('📷  ' + tr('Take photos')); cam.setObjectName('primary'); cam.clicked.connect(self._camera)
+        cam.setToolTip(tr('Use this computer\'s camera: the sheet\'s edges are shown live and each page is taken by itself.'))
         add = QPushButton('＋  ' + tr('Add photos')); add.clicked.connect(self._add_photos)
+        add.setToolTip(tr('Choose several pictures at once, or drop them on this window. They become one PDF.'))
         phone = QPushButton('📱  ' + tr('From my phone')); phone.clicked.connect(self._from_phone)
-        left.addWidget(add); left.addWidget(phone)
+        left.addWidget(cam); left.addWidget(add); left.addWidget(phone)
         body.addLayout(left)
 
         # ---------------- editor
         mid = QVBoxLayout(); mid.setSpacing(8)
         modes = QHBoxLayout()
         self.mode_group = QButtonGroup(self)
-        for i, text in enumerate((tr('Adjust corners'), tr('Result'))):
+        for i, text in enumerate((amp(tr('Adjust corners')), amp(tr('Result')), amp(tr('Mark up & crop')))):
             b = QPushButton(text); b.setObjectName('mode'); b.setCheckable(True)
             self.mode_group.addButton(b, i); modes.addWidget(b)
         self.mode_group.button(1).setChecked(True)
@@ -273,21 +410,39 @@ class ScanDialog(QDialog):
         self.stack = QStackedWidget()
         self.editor = CornerEditor()
         self.result = ResultView()
-        self.stack.addWidget(self.editor); self.stack.addWidget(self.result)
+        self.edit_view = EditView()
+        self.stack.addWidget(self.editor); self.stack.addWidget(self.result); self.stack.addWidget(self.edit_view)
         self.stack.setCurrentIndex(1)
+        self.edit_view.stroke.connect(self._stroke)
+        self.edit_view.crop_done.connect(self._crop_done)
         self.editor.changed.connect(lambda: self._preview_timer.start())
         self.editor.finished.connect(self._corners_done)
         mid.addWidget(self.stack, 1)
+        self.edit_bar = self._build_edit_bar()
+        mid.addWidget(self.edit_bar)
         tools = QHBoxLayout()
         self.btn_auto = QPushButton('✦  ' + tr('Find edges')); self.btn_auto.clicked.connect(self._auto)
         self.btn_full = QPushButton('▢  ' + tr('Whole photo')); self.btn_full.clicked.connect(self._whole)
         self.btn_left = QPushButton('⟲'); self.btn_left.clicked.connect(lambda: self._rotate(-90))
         self.btn_right = QPushButton('⟳'); self.btn_right.clicked.connect(lambda: self._rotate(90))
+        self.btn_fliph = QPushButton('⇋'); self.btn_fliph.setToolTip(tr('Mirror left ↔ right'))
+        self.btn_fliph.clicked.connect(lambda: self._flip('flip_h'))
+        self.btn_flipv = QPushButton('⇅'); self.btn_flipv.setToolTip(tr('Mirror top ↔ bottom'))
+        self.btn_flipv.clicked.connect(lambda: self._flip('flip_v'))
+        self.btn_left.setToolTip(tr('Turn left')); self.btn_right.setToolTip(tr('Turn right'))
+        self.btn_dup = QPushButton('⧉  ' + tr('Copy page')); self.btn_dup.clicked.connect(self._duplicate)
+        self.btn_retake = QPushButton('📷  ' + tr('Retake')); self.btn_retake.clicked.connect(self._retake)
+        self.btn_retake.setToolTip(tr('Take this page again with the camera.'))
         self.btn_del = QPushButton('🗑  ' + tr('Remove page')); self.btn_del.clicked.connect(self._delete)
-        for b in (self.btn_auto, self.btn_full, self.btn_left, self.btn_right):
+        for b in (self.btn_auto, self.btn_full, self.btn_left, self.btn_right, self.btn_fliph, self.btn_flipv):
             tools.addWidget(b)
-        tools.addStretch(); tools.addWidget(self.btn_del)
+        tools.addStretch()
         mid.addLayout(tools)
+        tools2 = QHBoxLayout()
+        for b in (self.btn_dup, self.btn_retake):
+            tools2.addWidget(b)
+        tools2.addStretch(); tools2.addWidget(self.btn_del)
+        mid.addLayout(tools2)
         body.addLayout(mid, 1)
 
         # ---------------- options
@@ -295,11 +450,19 @@ class ScanDialog(QDialog):
         opts = QVBoxLayout(side); opts.setContentsMargins(14, 14, 14, 14); opts.setSpacing(8)
         lab = QLabel(tr('LOOK')); lab.setObjectName('section'); opts.addWidget(lab)
         self.look_group = QButtonGroup(self)
-        for key, text, about in LOOKS:
-            b = QPushButton(amp(tr(text))); b.setObjectName('look'); b.setCheckable(True)
+        grid = QGridLayout(); grid.setSpacing(6)
+        self.look_buttons = {}
+        for n, (key, text, about) in enumerate(LOOKS):
+            b = QToolButton(); b.setObjectName('look'); b.setCheckable(True)
+            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            b.setIconSize(QSize(132, 94))
+            b.setText(amp(tr(text.split(' — ')[0])))
             b.setProperty('key', key); b.setToolTip(tr(about))
+            b.setMinimumWidth(148)
             self.look_group.addButton(b)
-            opts.addWidget(b)
+            self.look_buttons[key] = b
+            grid.addWidget(b, n // 2, n % 2)
+        opts.addLayout(grid)
         self.look_group.buttonClicked.connect(self._look)
         self.look_about = QLabel(''); self.look_about.setObjectName('hint'); self.look_about.setWordWrap(True)
         opts.addWidget(self.look_about)
@@ -381,7 +544,8 @@ class ScanDialog(QDialog):
         self._sync_buttons()
 
     # ------------------------------------------------------------- pages
-    def add_paths(self, paths):
+    def add_paths(self, paths, corners=None):
+        corners = corners or {}
         default_look = str(self.settings.value('scan/look', 'enhanced'))
         if default_look not in self.engine.FILTERS:
             default_look = 'enhanced'
@@ -391,14 +555,17 @@ class ScanDialog(QDialog):
             if not str(path).lower().endswith(IMAGE_EXT) or not Path(path).is_file():
                 continue
             self._next_id += 1
-            page = {'id': self._next_id, 'path': str(path), 'corners': self.engine.full_corners(), 'rotation': 0,
-                    'filter': look, 'found': None, 'adjust': {}, 'fine': 0.0}
+            known = corners.get(str(path))
+            page = {'id': self._next_id, 'path': str(path), 'corners': known or self.engine.full_corners(), 'rotation': 0,
+                    'filter': look, 'found': True if known else None, 'adjust': {}, 'fine': 0.0,
+                    'flip_h': False, 'flip_v': False, 'crop': None, 'marks': [], 'marks_key': None}
             self.pages.append(page)
             item = QListWidgetItem(f'{len(self.pages)}')
             item.setData(Qt.UserRole, page['id'])
             item.setTextAlignment(Qt.AlignHCenter)
             self.list.addItem(item)
-            self._pending.append(page)
+            if not known:
+                self._pending.append(page)
             self._update_thumb(page)
         if self._pending:
             self._detect_timer.start()
@@ -431,8 +598,20 @@ class ScanDialog(QDialog):
         self._detect_timer.stop()
         self._sync_buttons()
 
+    def _geo_key(self, page):
+        """What the page's shape depends on. Pen strokes belong to one shape; change it and they are dropped."""
+        return (tuple(round(v, 4) for c in page['corners'] for v in c), page['rotation'] % 360, bool(page.get('flip_h')),
+                bool(page.get('flip_v')), round(float(page.get('fine') or 0), 2), tuple(page['crop'] or ()),
+                self.straighten.isChecked(), self.trim.isChecked())
+
+    def _check_marks(self, page):
+        if page.get('marks') and page.get('marks_key') != self._geo_key(page):
+            page['marks'] = []
+            self.summary.setText(tr('Pen strokes were removed because the page was cropped, turned or straightened.'))
+
     def _render(self, page, max_side=900):
         src = self._preview_source(page['path'])
+        self._check_marks(page)
         settings = {**page, 'straighten': self.straighten.isChecked(), 'trim': self.trim.isChecked()}
         return np_to_qimage(self.engine.render_page(src, settings, max_side=max_side))
 
@@ -475,6 +654,7 @@ class ScanDialog(QDialog):
         self.editor.set_page(np_to_qimage(src), page['corners'])
         for b in self.look_group.buttons():
             b.setChecked(b.property('key') == page['filter'])
+        self._sync_edit_bar()
         self._about_look(page['filter'])
         self._load_sliders(page)
         self._refresh_result()
@@ -531,9 +711,14 @@ class ScanDialog(QDialog):
         if self.editor.corners:
             page['corners'] = [list(c) for c in self.editor.corners]
         try:
-            self.result.set_image(self._render(page, max_side=1100))
+            image = self._render(page, max_side=1100)
+            self.result.set_image(image)
+            if self.stack.currentIndex() == 2:
+                self.edit_view.set_image(image)
         except Exception as exc:
             print(f'[Morphix] Scan preview failed: {exc}', flush=True)
+        self._sync_edit_bar()
+        self._look_timer.start()
 
     def _corners_done(self):
         self._refresh_result()
@@ -541,6 +726,185 @@ class ScanDialog(QDialog):
 
     def _mode(self, index):
         self.stack.setCurrentIndex(index)
+        self.edit_bar.setVisible(index == 2)
+        if index == 2 and 0 <= self.current < len(self.pages):
+            self.edit_view.set_image(self._render(self.pages[self.current], max_side=1100))
+        self._sync_edit_bar()
+
+    # ------------------------------------------------------------- looks with pictures
+    def _refresh_looks(self):
+        """Every look as a small picture of THIS page, so the choice is made by eye."""
+        if not 0 <= self.current < len(self.pages):
+            for b in self.look_buttons.values():
+                b.setIcon(QIcon())
+            return
+        page = self.pages[self.current]
+        try:
+            settings = {**page, 'straighten': self.straighten.isChecked(), 'trim': self.trim.isChecked()}
+            previews = self.engine.look_previews(self._preview_source(page['path']), settings)
+        except Exception as exc:
+            print(f'[Morphix] Look previews failed: {exc}', flush=True)
+            return
+        for key, arr in previews.items():
+            image = np_to_qimage(arr)
+            tile = QPixmap(132, 94); tile.fill(QColor('#0B1A2E'))
+            pix = QPixmap.fromImage(image).scaled(124, 86, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            painter = QPainter(tile)
+            painter.drawPixmap((132 - pix.width()) // 2, (94 - pix.height()) // 2, pix)
+            painter.end()
+            self.look_buttons[key].setIcon(QIcon(tile))
+
+    # ------------------------------------------------------------- camera
+    def _camera(self):
+        from scan_camera import CameraDialog
+        dialog = CameraDialog(self)
+        if dialog.exec() and dialog.done_shots():
+            shots = dialog.done_shots()
+            self.add_paths([p for p, _ in shots], corners={p: c for p, c in shots if c})
+
+    def _retake(self):
+        if not 0 <= self.current < len(self.pages):
+            return
+        from scan_camera import CameraDialog
+        dialog = CameraDialog(self, single=True)
+        if dialog.exec() and dialog.done_shots():
+            path, corners = dialog.done_shots()[0]
+            page = self.pages[self.current]
+            self.cache.pop(page['path'], None)
+            page.update({'path': path, 'rotation': 0, 'flip_h': False, 'flip_v': False, 'crop': None, 'marks': [],
+                         'marks_key': None, 'fine': 0.0})
+            if corners:
+                page['corners'], page['found'] = corners, True
+            else:
+                page['corners'], page['found'] = self.engine.full_corners(), None
+                self._pending.append(page)
+                self._detect_timer.start()
+            self._select(self.current)
+            self._update_thumb(page)
+
+    def _flip(self, key):
+        if 0 <= self.current < len(self.pages):
+            page = self.pages[self.current]
+            page[key] = not page.get(key)
+            self._refresh_result()
+            self._update_thumb(page)
+
+    def _duplicate(self):
+        if not 0 <= self.current < len(self.pages):
+            return
+        row = self.current
+        src = self.pages[row]
+        self._next_id += 1
+        page = {**src, 'id': self._next_id, 'corners': [list(c) for c in src['corners']],
+                'adjust': dict(src.get('adjust') or {}), 'marks': [dict(m) for m in src.get('marks') or []]}
+        self.pages.insert(row + 1, page)
+        item = QListWidgetItem('')
+        item.setData(Qt.UserRole, page['id'])
+        item.setTextAlignment(Qt.AlignHCenter)
+        self.list.insertItem(row + 1, item)
+        for i in range(self.list.count()):
+            self.list.item(i).setText(str(i + 1))
+        self._update_thumb(page)
+        self.list.setCurrentRow(row + 1)
+
+    # ------------------------------------------------------------- mark up & crop
+    def _build_edit_bar(self):
+        bar = QFrame(); bar.setObjectName('card')
+        outer = QVBoxLayout(bar); outer.setContentsMargins(10, 8, 10, 8); outer.setSpacing(6)
+        lay = QHBoxLayout(); lay.setSpacing(6)
+        outer.addLayout(lay)
+        self.tool_group = QButtonGroup(self)
+        self.tool_buttons = {}
+        for key, text, tip in (('pen', '✎  ' + tr('Pen'), tr('Write or draw on the page.')),
+                               ('hi', '▮  ' + tr('Highlighter'), tr('Highlight text; the writing stays readable.')),
+                               ('erase', '⌫  ' + tr('Eraser'), tr('Paint over something in white: a name, a number, a stain.')),
+                               ('crop', '⛶  ' + tr('Crop'), tr('Drag a rectangle and keep only that part.'))):
+            b = QPushButton(text); b.setObjectName('tool'); b.setCheckable(True); b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=key: self._pick_tool(k))
+            self.tool_group.addButton(b); self.tool_buttons[key] = b
+            lay.addWidget(b)
+        self.tool_buttons['pen'].setChecked(True)
+        lay.addSpacing(6)
+        self.swatch_group = QButtonGroup(self)
+        self.swatches = {}
+        for key, hexcolor in EditView.COLORS.items():
+            b = QPushButton(); b.setObjectName('swatch'); b.setCheckable(True)
+            b.setStyleSheet(f'QPushButton#swatch {{ background:{hexcolor}; }}')
+            b.clicked.connect(lambda _=False, k=key: self._pick_color(k))
+            self.swatch_group.addButton(b); self.swatches[key] = b
+            lay.addWidget(b)
+        self.swatches['red'].setChecked(True)
+        lay.addSpacing(6)
+        lay.addWidget(QLabel(tr('Size')))
+        self.size_slider = QSlider(Qt.Horizontal); self.size_slider.setRange(1, 12); self.size_slider.setValue(4)
+        self.size_slider.setFixedWidth(90)
+        self.size_slider.valueChanged.connect(lambda v: setattr(self.edit_view, 'size', v))
+        lay.addWidget(self.size_slider)
+        lay.addStretch()
+        lay2 = QHBoxLayout(); lay2.setSpacing(6)
+        outer.addLayout(lay2)
+        hint = QLabel(tr('Pen strokes belong to the page as it is now; if you turn it or change the corners they are removed.'))
+        hint.setObjectName('hint'); hint.setWordWrap(True)
+        lay2.addWidget(hint, 1)
+        self.btn_undo = QPushButton('↶  ' + tr('Undo')); self.btn_undo.clicked.connect(self._undo_mark)
+        self.btn_clear = QPushButton(tr('Clear marks')); self.btn_clear.clicked.connect(self._clear_marks)
+        self.btn_uncrop = QPushButton(tr('Reset crop')); self.btn_uncrop.clicked.connect(self._reset_crop)
+        for b in (self.btn_undo, self.btn_clear, self.btn_uncrop):
+            lay2.addWidget(b)
+        bar.setVisible(False)
+        return bar
+
+    def _pick_tool(self, key):
+        self.edit_view.tool = key
+        for k, b in self.swatches.items():
+            b.setEnabled(key in ('pen', 'hi'))
+        self.edit_view.update()
+
+    def _pick_color(self, key):
+        self.edit_view.color = key
+
+    def _sync_edit_bar(self):
+        page = self.pages[self.current] if 0 <= self.current < len(self.pages) else None
+        self.btn_undo.setEnabled(bool(page and page.get('marks')))
+        self.btn_clear.setEnabled(bool(page and page.get('marks')))
+        self.btn_uncrop.setEnabled(bool(page and page.get('crop')))
+
+    def _stroke(self, stroke):
+        if not 0 <= self.current < len(self.pages):
+            return
+        page = self.pages[self.current]
+        self._check_marks(page)
+        page.setdefault('marks', []).append(stroke)
+        page['marks_key'] = self._geo_key(page)
+        self._after_edit(page)
+
+    def _undo_mark(self):
+        if 0 <= self.current < len(self.pages) and self.pages[self.current].get('marks'):
+            self.pages[self.current]['marks'].pop()
+            self._after_edit(self.pages[self.current])
+
+    def _clear_marks(self):
+        if 0 <= self.current < len(self.pages):
+            self.pages[self.current]['marks'] = []
+            self._after_edit(self.pages[self.current])
+
+    def _crop_done(self, rect):
+        if not 0 <= self.current < len(self.pages):
+            return
+        page = self.pages[self.current]
+        old = page.get('crop') or (0.0, 0.0, 1.0, 1.0)
+        w, h = old[2] - old[0], old[3] - old[1]
+        page['crop'] = (old[0] + rect[0] * w, old[1] + rect[1] * h, old[0] + rect[2] * w, old[1] + rect[3] * h)
+        self._after_edit(page)
+
+    def _reset_crop(self):
+        if 0 <= self.current < len(self.pages):
+            self.pages[self.current]['crop'] = None
+            self._after_edit(self.pages[self.current])
+
+    def _after_edit(self, page):
+        self._refresh_result()
+        self._update_thumb(page)
 
     def _auto(self):
         if 0 <= self.current < len(self.pages):
@@ -597,6 +961,7 @@ class ScanDialog(QDialog):
         pdf = kind == 'pdf'
         for w in (self.ocr, self.id_card, self.size, self.margin):
             w.setEnabled(pdf)
+        self._sync_buttons()
 
     def _add_photos(self):
         start = self.settings.value('scan/last_folder', str(Path.home()))
@@ -614,16 +979,30 @@ class ScanDialog(QDialog):
         if received:
             self.add_paths(received)
 
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() and any(u.toLocalFile().lower().endswith(IMAGE_EXT) for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        self.add_paths([u.toLocalFile() for u in e.mimeData().urls()])
+        e.acceptProposedAction()
+
     def _sync_buttons(self):
         has = 0 <= self.current < len(self.pages)
-        for b in (self.btn_auto, self.btn_full, self.btn_left, self.btn_right, self.btn_del):
+        for b in (self.btn_auto, self.btn_full, self.btn_left, self.btn_right, self.btn_del, self.btn_fliph,
+                  self.btn_flipv, self.btn_dup, self.btn_retake):
             b.setEnabled(has)
         self.save.setEnabled(bool(self.pages))
         n = len(self.pages)
         self.page_label.setText(tr('Page {i} of {n}', i=self.current + 1, n=n) if has else '')
         waiting = len(self._pending)
+        kind = self.output.currentData() if hasattr(self, 'output') else 'pdf'
         self.summary.setText(tr('Finding the edges… {n} left', n=waiting) if waiting else
-                             tr('{n} page(s)', n=n) if n else tr('Add photos of your documents to start.'))
+                             (tr('{n} page(s) → one PDF', n=n) if kind == 'pdf' and n > 1 else tr('{n} page(s)', n=n))
+                             if n else tr('Add photos of your documents to start.'))
+        self.save.setText({'pdf': tr('Save as PDF'), 'images': tr('Save the pictures'),
+                           'text': tr('Save the text')}.get(kind, tr('Save the scan')) +
+                          (f'  ·  {n}' if n > 1 else ''))
 
     # ------------------------------------------------------------- result
     def _accept(self):
@@ -645,7 +1024,10 @@ class ScanDialog(QDialog):
         return {
             'scan_pages': [{'path': p['path'], 'corners': p['corners'], 'rotation': p['rotation'],
                             'filter': p['filter'], 'adjust': dict(p.get('adjust') or {}),
-                            'fine': float(p.get('fine') or 0.0)} for p in self.pages],
+                            'fine': float(p.get('fine') or 0.0), 'flip_h': bool(p.get('flip_h')),
+                            'flip_v': bool(p.get('flip_v')), 'crop': list(p['crop']) if p.get('crop') else None,
+                            'marks': list(p.get('marks') or []) if p.get('marks_key') == self._geo_key(p) else []}
+                           for p in self.pages],
             'scan_name': self.name.text().strip() or tr('Scan'),
             'page_size': self.size.currentData(),
             'scan_quality': self.quality.currentData(),

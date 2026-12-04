@@ -24,6 +24,8 @@ Morphix works offline. It only uses the network in these cases, and only when yo
 2. **Send from your phone.** This feature starts a small server on your own local network (Wi-Fi) so your phone can send photos, videos and files to your computer. It is reachable only on your local network, only while the window is open, and only with the one-time link or QR code shown on your screen. Nothing goes through the internet or any outside server.
 3. **Links you open.** Buttons such as "GitHub" or "Download LibreOffice" open your web browser. What happens on those websites is covered by their own policies.
 
+**Camera.** The scanner's *Take photos* button uses your computer's camera, only while its window is open. The picture is processed on your computer and never sent anywhere.
+
 ## Data stored on your computer
 
 Morphix keeps your settings (language, shortcut, hub layout, recent choices) and optional saved signatures on your computer only. In the Microsoft Store version, uninstalling Morphix removes them.
