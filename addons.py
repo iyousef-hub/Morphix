@@ -36,7 +36,7 @@ def catalogue():
             'installed': lambda k=key: te.model_dir(k) is not None,
             'action': 'download_speech_model', 'options': {'quality': key},
             'remove': lambda a=alias: _remove(te.models_root() / a),
-            'available': lambda: te.engine_available(),
+            'available': lambda: te.engine_installed(),
             'unavailable': 'The speech engine is not installed. Run Launch_Morphix_Mac.command once while connected to the internet.',
         })
     bg_desc = {

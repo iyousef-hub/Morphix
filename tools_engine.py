@@ -126,42 +126,130 @@ AUDIO_ENCODERS = {'.mp3': ['-c:a', 'libmp3lame', '-q:a', '2'], '.m4a': ['-c:a', 
                   '.opus': ['-c:a', 'libopus', '-b:a', '128k']}
 
 
-def trim_media(paths, out_dir, progress=None, *, start='0', end='', exact=True):
-    """Keep only start → end. 'exact' re-encodes (frame-accurate); otherwise a fast stream copy."""
+def _stamp(t0, t1):
+    return '_{}-{}s'.format(*(f'{v:.1f}'.rstrip('0').rstrip('.') for v in (t0, t1)))
+
+
+def _keep_args(src, info, out_dir, t0, t1, exact, suffix=None):
+    """FFmpeg arguments + output path that keep only t0 → t1 of one file."""
+    length = t1 - t0
+    ext = src.suffix.lower()
+    stamp = suffix if suffix is not None else _stamp(t0, t1)
+    if info['video']:
+        if exact:
+            out = unique_path(out_dir, src.stem + stamp + '.mp4')
+            args = ['-ss', f'{t0:.3f}', '-i', str(src), '-t', f'{length:.3f}', '-map', '0:v:0', '-map', '0:a:0?',
+                    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+                    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(out)]
+        else:
+            keep = ext if ext in ('.mp4', '.mov', '.m4v', '.mkv', '.webm') else '.mkv'
+            out = unique_path(out_dir, src.stem + stamp + keep)
+            args = ['-ss', f'{t0:.3f}', '-i', str(src), '-t', f'{length:.3f}', '-map', '0',
+                    '-c', 'copy', '-avoid_negative_ts', 'make_zero', str(out)]
+    elif info['audio']:
+        keep = ext if ext in AUDIO_ENCODERS else '.m4a'
+        out = unique_path(out_dir, src.stem + stamp + keep)
+        codec = AUDIO_ENCODERS[keep] if exact else ['-c:a', 'copy']
+        if not exact and ext not in AUDIO_ENCODERS:
+            codec = AUDIO_ENCODERS[keep]
+        args = ['-ss', f'{t0:.3f}', '-i', str(src), '-t', f'{length:.3f}', '-vn', *codec, str(out)]
+    else:
+        raise ValueError(f'No video or audio found in {src.name}')
+    return args, out
+
+
+def _remove_args(src, info, out_dir, t0, t1):
+    """Cut the part t0 → t1 OUT and join what is left before and after it (re-encodes)."""
+    dur = info['duration']
+    stamp = '_cut' + _stamp(t0, t1)
+    ext = src.suffix.lower()
+    v, a = info['video'], info['audio']
+    if v:
+        out = unique_path(out_dir, src.stem + stamp + '.mp4')
+    else:
+        keep = ext if ext in AUDIO_ENCODERS else '.m4a'
+        out = unique_path(out_dir, src.stem + stamp + keep)
+    parts, labels = [], ''
+    n = 2
+    for k, (x, y) in enumerate(((0, t0), (t1, None))):
+        cond = f'start={x:.3f}' + (f':end={y:.3f}' if y is not None else '')
+        if v:
+            parts.append(f'[0:v]trim={cond},setpts=PTS-STARTPTS[v{k}]')
+        if a:
+            parts.append(f'[0:a]atrim={cond},asetpts=PTS-STARTPTS[a{k}]')
+        labels += (f'[v{k}]' if v else '') + (f'[a{k}]' if a else '')
+    parts.append(f'{labels}concat=n={n}:v={1 if v else 0}:a={1 if a else 0}' +
+                 ('[v]' if v else '') + ('[a]' if a else ''))
+    args = ['-i', str(src), '-filter_complex', ';'.join(parts)]
+    if v:
+        args += ['-map', '[v]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p']
+    if a:
+        args += ['-map', '[a]']
+        args += ['-c:a', 'aac', '-b:a', '192k'] if v else AUDIO_ENCODERS[out.suffix.lower()]
+    if v:
+        args += ['-movflags', '+faststart']
+    args.append(str(out))
+    return args, out, dur - (t1 - t0)
+
+
+def trim_media(paths, out_dir, progress=None, *, start='0', end='', exact=True, mode='keep', every=0):
+    """Trim video / audio.
+
+    mode 'keep'   – keep only start → end (the default).
+    mode 'remove' – cut start → end out and join the rest (always re-encodes).
+    mode 'split'  – cut the file into pieces of `every` seconds.
+    'exact' re-encodes (frame-accurate); otherwise a fast stream copy.
+    """
     outputs = []
     t0 = parse_time(start)
+    n = max(1, len(paths))
     for i, src in enumerate(paths):
         src = Path(src)
         info = media_info(src)
-        t1 = parse_time(end) if str(end).strip() else info['duration']
-        if info['duration'] and t1 > info['duration']:
-            t1 = info['duration']
+        dur = info['duration']
+        base, span = i * 100 // n, 100 // n
+        if mode == 'split':
+            exact = True            # copying cuts only at keyframes: pieces would be wrong
+            every = float(every)
+            if every <= 0:
+                raise ValueError('The length of each piece must be more than zero.')
+            if dur <= 0:
+                raise ValueError(f'Could not read the length of {src.name}')
+            starts = []
+            t = 0.0
+            while t < dur - 0.05:
+                starts.append(t)
+                t += every
+            for k, a in enumerate(starts):
+                b = min(dur, a + every)
+                if b - a < 0.05:
+                    continue
+                args, out = _keep_args(src, info, out_dir, a, b, exact, suffix=f'_part{k + 1:02d}')
+                run_ffmpeg(args, b - a, progress, base + span * k // len(starts), max(1, span // len(starts)))
+                outputs.append(out)
+            continue
+        t1 = parse_time(end) if str(end).strip() else dur
+        if dur and t1 > dur:
+            t1 = dur
         if t1 <= t0:
             raise ValueError('The end time must be after the start time.')
-        length = t1 - t0
-        ext = src.suffix.lower()
-        stamp = '_{}-{}s'.format(*(f'{v:.1f}'.rstrip('0').rstrip('.') for v in (t0, t1)))
-        if info['video']:
-            if exact:
-                out = unique_path(out_dir, src.stem + stamp + '.mp4')
-                args = ['-ss', f'{t0:.3f}', '-i', str(src), '-t', f'{length:.3f}', '-map', '0:v:0', '-map', '0:a:0?',
-                        '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
-                        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(out)]
+        if mode == 'remove':
+            if t0 <= 0.01 and dur and t1 >= dur - 0.01:
+                raise ValueError('Nothing would be left: the part to remove is the whole file.')
+            if t0 <= 0.01:                       # removing the start = keeping the rest
+                args, out = _keep_args(src, info, out_dir, t1, dur, exact, suffix='_cut' + _stamp(t0, t1))
+                length = dur - t1
+            elif dur and t1 >= dur - 0.01:       # removing the end = keeping the beginning
+                args, out = _keep_args(src, info, out_dir, 0.0, t0, exact, suffix='_cut' + _stamp(t0, t1))
+                length = t0
             else:
-                keep = ext if ext in ('.mp4', '.mov', '.m4v', '.mkv', '.webm') else '.mkv'
-                out = unique_path(out_dir, src.stem + stamp + keep)
-                args = ['-ss', f'{t0:.3f}', '-i', str(src), '-t', f'{length:.3f}', '-map', '0',
-                        '-c', 'copy', '-avoid_negative_ts', 'make_zero', str(out)]
-        elif info['audio']:
-            keep = ext if ext in AUDIO_ENCODERS else '.m4a'
-            out = unique_path(out_dir, src.stem + stamp + keep)
-            codec = AUDIO_ENCODERS[keep] if exact else ['-c:a', 'copy']
-            if not exact and ext not in AUDIO_ENCODERS:
-                codec = AUDIO_ENCODERS[keep]
-            args = ['-ss', f'{t0:.3f}', '-i', str(src), '-t', f'{length:.3f}', '-vn', *codec, str(out)]
+                if not (info['video'] or info['audio']):
+                    raise ValueError(f'No video or audio found in {src.name}')
+                args, out, length = _remove_args(src, info, out_dir, t0, t1)
         else:
-            raise ValueError(f'No video or audio found in {src.name}')
-        run_ffmpeg(args, length, progress, i * 100 // len(paths), 100 // len(paths))
+            args, out = _keep_args(src, info, out_dir, t0, t1, exact)
+            length = t1 - t0
+        run_ffmpeg(args, length, progress, base, span)
         outputs.append(out)
     if progress:
         progress(100)

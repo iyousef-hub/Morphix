@@ -1,3 +1,18 @@
+## v1.14.0 — trim your way, no more freezing, a new logo
+
+- **Trim video and audio with real options.** *Keep the selected part*, *Remove the selected part* (the rest is joined,
+  perfect for cutting out a mistake in the middle) or *Split into equal pieces* (30 s, 1 min, 5 min, 10 min or any length).
+  Start and end have sliders, a time box, ±1 second buttons and a *Whole clip* button, with a picture of the first and
+  last frame and the length you keep. Removing and splitting re-encode so every cut is exact; *Fast* (no re-encoding) is
+  offered for *keep* and now says plainly that it cuts at the nearest keyframe.
+- **The window no longer freezes.** Opening **Add-ons** imported the whole speech engine on the interface thread (several
+  seconds on Windows, shown as "Not responding"); it is now a quick check. Reading a video's length, making preview
+  pictures, thumbnails of videos arriving from the phone, the length shown in the speech window and reading the File
+  Explorer selection for the Action Hub all run in the background. If the window ever stops answering for 5 seconds, the
+  exact call is written to the log (`%LOCALAPPDATA%\Morphix\logs` on Windows).
+- **New logo** — navy tile with a light-blue M and two pale bars — in the app, the installers and the Store tiles.
+- Every tool was run again on real files (PDF, images, Office/Excel, video, audio, OCR, scanner, QR) and passes.
+
 ## v1.13.0 — a better scanner: live camera, pictures for every look, mark up and crop
 
 - **Take photos with the computer's camera.** *Scan documents → Take photos* shows the live picture with the sheet's

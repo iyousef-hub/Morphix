@@ -9,7 +9,7 @@ def test_core_compiles():
 
 def test_branded_assets_present():
     for name in ('morphix_logo.svg','morphix_logo.png','morphix.ico'):
-        assert (BASE / 'assets' / name).stat().st_size > 500
+        assert (BASE / 'assets' / name).stat().st_size > 300
 
 def test_hidden_studio_on_launch():
     text = (BASE / 'main.py').read_text(encoding='utf-8')

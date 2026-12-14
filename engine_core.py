@@ -86,7 +86,8 @@ def execute(action, paths, out_dir, progress, options=None):
                                        keep_resolution=bool(options.get('mc_keep_res')), status=status)
     if action == 'trim_media':
         return tools_engine.trim_media(paths, out_dir, progress.emit, start=options.get('trim_start', '0'),
-                                       end=options.get('trim_end', ''), exact=bool(options.get('trim_exact', True)))
+                                       end=options.get('trim_end', ''), exact=bool(options.get('trim_exact', True)),
+                                       mode=options.get('trim_mode', 'keep'), every=float(options.get('trim_every', 0) or 0))
     if action == 'heic_jpg':
         return tools_engine.heic_to_jpg(paths, out_dir, progress.emit, quality=int(options.get('quality', 92)))
     if action == 'pdf_word':

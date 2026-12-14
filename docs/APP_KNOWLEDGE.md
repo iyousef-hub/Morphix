@@ -1,4 +1,4 @@
-# Morphix — full knowledge (version 1.13.0, Dec 2026)
+# Morphix — full knowledge (version 1.14.0, Dec 2026)
 
 Owner: Yousef A. Alghamdi (GitHub `iyousef-hub`). A local-first file toolkit in **Python + PySide6** (Qt). Nothing is uploaded.
 Select files in Finder / Explorer / a Linux file manager, press **⌘⇧M (Mac) / Ctrl+Shift+M**, and the **Action Hub** shows the
@@ -33,7 +33,7 @@ crop margins, rotate, remove/extract pages, organize pages (thumbnails), sign (d
 PDF→Word, **PDF→EPUB / images→one EPUB / EPUB→PDF** (`epub_engine.py`; keys `pdf_epub`, `images_epub`, `epub_pdf`; profile `ebook_single/multi`; `EpubDialog` in action_dialogs; language detection + RTL books), extract text (auto OCR), OCR to txt, searchable PDF, visual PDF editor. Images: convert PNG/JPG/WebP, HEIC→JPG,
 compress, resize, rotate, grayscale, crop, combine into PDF, OCR, remove background, signature, read QR, scan as document,
 visual crop/rotate editor. Office→PDF (LibreOffice or Microsoft Office), merge to one PDF, Excel tools (fit sheets, CSV, split,
-merge, CSV→Excel). Video/audio: convert/merge, extract audio, PowerPoint-ready MP4/M4A, trim (exact or fast), **compress**
+merge, CSV→Excel). Video/audio: convert/merge, extract audio, PowerPoint-ready MP4/M4A, trim (keep a part, **remove** a part and join the rest, or **split** into equal pieces; exact or fast), **compress**
 (recommended / strength slider / target size like 25 MB, two-pass H.264), speech→text (faster-whisper, offline, resumable
 chunks). Archives: ZIP, TAR.GZ (RAR only with a licensed encoder). Document scanner — live camera (`scan_camera.py`: OpenCV on the main thread, outline drawn live, `AutoCapture` takes the page when the sheet is still and sharp, shots saved with their corners), pictures for every look, Mark up & crop tab (pen / highlighter / eraser strokes in `page['marks']`, `page['crop']`, mirror, copy page, retake), many photos → one PDF (4-corner detection by edges + straight-line fitting so pale paper on a pale table works; looks Enhanced / Magic colour / Original / Gray / B&W (Sauvola) / Soft B&W / Pencil; brightness, contrast, sharpness, fine straighten, auto-straighten, trim margins; A4/A5/Letter/Legal, margins, ID card; outputs PDF, pictures or recognized text),
 **phone→computer over Wi-Fi with QR** (no internet, 8 MB resumable pieces, up to 64 GB), QR maker/reader (links, text, Wi-Fi,
@@ -77,3 +77,11 @@ Excel; v1.6 Action Hub + Arabic; v1.5 speech).
 
 ## Scanner 1.13 notes
 `scan_engine`: `render_geometry` (corners → turn → mirror → fine angle → trim → crop) then `apply_filter` then `draw_marks` (strokes are fractions of the page, so preview and file match). `look_previews` feeds the picture buttons. Strokes are valid only for the page shape they were drawn on (`marks_key` = `_geo_key(page)`); changing corners/turn/crop drops them. `scan_camera.CameraDialog` reads frames with `cv2.VideoCapture` on the main thread (QtMultimedia is in PySide6-Addons, not Essentials, so it is not used); macOS needs `NSCameraUsageDescription` (added in the build), the Store build declares `webcam`. Camera cannot be tested in CI: tests fake the capture object.
+
+
+## 1.14 notes — stability and trim
+- **Never block the interface thread.** `ui_async.run_async(owner, fn, done)` runs slow work (FFmpeg probes, thumbnails, Explorer selection on Windows) in a pool thread and calls `done(result, error)` on the GUI thread. Use `QImage`, never `QPixmap`, in workers. `TrimDialog` reads the file and makes its preview pictures this way (debounced, stale results dropped by a generation counter).
+- `transcription_engine.engine_installed()` is a cheap `find_spec` check for the Add-ons page and dialogs; `engine_available()` really imports `faster_whisper` (slow) and is only for the job that transcribes. Importing it on the UI thread froze Windows ("Not responding").
+- `hang_watch.py`: a heartbeat timer + watcher thread; if the window stops answering for 5 s it writes all thread stacks to the log (Windows `%LOCALAPPDATA%\Morphix\logs`), so a freeze report names the exact call.
+- Trim: `tools_engine.trim_media(..., mode='keep'|'remove'|'split', every=seconds)`. Remove and split always re-encode (stream copy cuts only at keyframes and gives wrong lengths); Fast mode exists only for *keep*. Options: `trim_mode`, `trim_every`, `trim_exact`.
+- Logo: navy tile `#0B1F4D`, M `#78C0F0`, bars `#D5E8EE` (`assets/morphix_logo.svg` → PNG 1024 + ICO; macOS iconset and MSIX tiles are made from the PNG by the workflows).

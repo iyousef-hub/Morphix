@@ -239,7 +239,7 @@ def get_explorer_selection():
 def _speech_status():
     try:
         import transcription_engine as te
-        if not te.engine_available():
+        if not te.engine_installed():
             return tr('Engine not installed (run Launch_Morphix_Mac.command)')
         ready = [tr(te.MODELS[q][2]) for q in te.MODELS if te.model_dir(q)]
         return (tr('Ready') + ' · ' + '، '.join(ready)) if ready else tr('No model downloaded yet (Studio → Speech models)')
@@ -1394,6 +1394,22 @@ class QuickWheelController(QObject):
                 self._set_context(self.studio.selected_paths())
             self.wheel.raise_()
             return
+        if paths_override is None and not use_studio_selection and platform.system() == 'Windows':
+            # File Explorer (COM) can be slow on network drives or huge folders:
+            # ask it in the background so the Studio window never freezes.
+            if getattr(self, '_selection_busy', False):
+                return
+            self._selection_busy = True
+            from ui_async import run_async
+
+            def _arrived(result, error):
+                self._selection_busy = False
+                if error is not None:
+                    self.notify(tr('Morphix · Finder selection'), str(error))
+                    result = []
+                self._finish_show_wheel(list(result or []), paths_override, use_studio_selection)
+            run_async(self, get_explorer_selection, _arrived)
+            return
         try:
             if paths_override is not None:
                 paths = list(paths_override)
@@ -1402,6 +1418,9 @@ class QuickWheelController(QObject):
         except Exception as exc:
             self.notify(tr('Morphix · Finder selection'), str(exc))
             paths = []
+        self._finish_show_wheel(paths, paths_override, use_studio_selection)
+
+    def _finish_show_wheel(self, paths, paths_override, use_studio_selection):
         paths = [p for p in dict.fromkeys(paths) if Path(p).is_file()]
         if not paths:
             if self._persistent():
@@ -1496,20 +1515,30 @@ class QuickWheelController(QObject):
             QTimer.singleShot(6500, lambda p=proc: self._expire_finder_poll(p))
             proc.start('osascript', ['-e', script])
         elif platform.system() == 'Windows':
-            try:
-                paths = get_explorer_selection()
+            if getattr(self, '_poll_busy', False):
+                return          # the last read has not finished: never pile requests up
+            self._poll_busy = True
+            from ui_async import run_async
+
+            def _polled(paths, error):
+                self._poll_busy = False
+                if error is not None or not self.wheel.isVisible():
+                    return
                 if paths:
                     self._empty_selection_polls = 0
                     from file_intelligence import preserve_selected_order
                     self.finder_order = preserve_selected_order(self.finder_order, paths)
-                    self._set_context(list(dict.fromkeys(self.finder_order + self.sticky_added)))
+                    combined = list(dict.fromkeys(self.finder_order + self.sticky_added))
+                    if combined != self.current_paths:
+                        self._set_context(combined)
                 else:
                     self._empty_selection_polls += 1
                     if self._empty_selection_polls >= 2:
                         self.finder_order = []
-                        self._set_context(list(self.sticky_added))
-            except Exception:
-                pass
+                        combined = list(self.sticky_added)
+                        if combined != self.current_paths:
+                            self._set_context(combined)
+            run_async(self, get_explorer_selection, _polled)
 
     def _expire_finder_poll(self, proc):
         if self.selection_process is proc:

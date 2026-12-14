@@ -45,7 +45,7 @@ from app_assets import logo_png
 from i18n import tr
 import i18n
 
-APP_VERSION = '1.13.0'
+APP_VERSION = '1.14.0'
 
 PDF = {'.pdf'}
 IMAGE = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif'}
@@ -86,7 +86,7 @@ ACTIONS = {
     'xlsx_merge': 'Merge workbooks into one Excel file',
     'csv_xlsx': 'CSV → Excel',
     'ppt_media': 'Make it PowerPoint-compatible (MP4 / M4A)',
-    'trim_media': 'Trim (keep from … to …)',
+    'trim_media': 'Trim (keep, remove or split)',
     'heic_jpg': 'HEIC (iPhone) → JPG',
     'pdf_word': 'PDF → Word (editable)',
     'organize_pdf': 'Organize pages (reorder · rotate · delete)',
@@ -646,6 +646,11 @@ if __name__ == '__main__':
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName('Yousef Alghamdi')
     app.setWindowIcon(QIcon(logo_png()))
+    try:
+        import hang_watch
+        hang_watch.start(app)      # logs the blocking call if the window ever stops answering
+    except Exception:
+        pass
     i18n.ensure_language(app)
     if '--studio-window' in sys.argv:
         # A SEPARATE normal desktop process: Qt receives clicks without

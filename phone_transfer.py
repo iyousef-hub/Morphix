@@ -609,7 +609,8 @@ def _dialog_classes():
             p.end()
             return QIcon(pix)
 
-        def _thumb(self, path):
+        def _thumb_image(self, path):
+            """QImage thumbnail (safe to build in a worker thread) or None."""
             ext = Path(path).suffix.lower()
             if ext in IMAGE_EXT:
                 try:
@@ -623,19 +624,16 @@ def _dialog_classes():
                         im = ImageOps.exif_transpose(im)
                         im.thumbnail((192, 192))
                         im = im.convert('RGBA')
-                        q = QImage(im.tobytes(), im.width, im.height, QImage.Format_RGBA8888).copy()
-                        return QIcon(QPixmap.fromImage(q))
+                        return QImage(im.tobytes(), im.width, im.height, QImage.Format_RGBA8888).copy()
                 except Exception:
-                    pass
+                    return None
             if ext in VIDEO_EXT:
                 try:
-                    from action_dialogs import _frame_pixmap
-                    pix = _frame_pixmap(path, 0.5, width=192)
-                    if pix is not None:
-                        return QIcon(pix)
+                    from action_dialogs import _frame_image
+                    return _frame_image(path, 0.5, width=192)
                 except Exception:
-                    pass
-            return self._kind_icon(Path(path).name)
+                    return None
+            return None
 
         def _arrived(self, path):
             self.paths.append(path)
@@ -644,8 +642,19 @@ def _dialog_classes():
             item = QListWidgetItem(f'{_short(name)}\n{size}')
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
-            item.setIcon(self._thumb(path))
+            item.setIcon(self._kind_icon(Path(path).name))
             self.list.insertItem(0, item)
+            # Thumbnails (photos, video frames) are made in the background so a big
+            # HEIC or a long video never freezes the window.
+            from ui_async import run_async
+
+            def _set_icon(img, _err, it=item):
+                try:
+                    if img is not None and not img.isNull():
+                        it.setIcon(QIcon(QPixmap.fromImage(img)))
+                except RuntimeError:
+                    pass
+            run_async(self, lambda p=path: self._thumb_image(p), _set_icon)
             self.status.setText(tr('{n} received', n=len(self.paths)))
             self.use.setEnabled(True)
             QApplication.alert(self)

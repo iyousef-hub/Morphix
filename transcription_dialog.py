@@ -33,9 +33,9 @@ def _human_duration(paths):
     try:
         import subprocess, re
         ff = te._ffmpeg()
-        for p in paths[:50]:
+        for p in paths[:20]:
             out = subprocess.run([ff, '-hide_banner', '-i', str(p)], capture_output=True,
-                                 text=True, errors='replace', timeout=15).stderr
+                                 text=True, errors='replace', timeout=8).stderr
             m = re.search(r'Duration:\s*(\d+):(\d+):(\d+)', out)
             if m:
                 total += int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
@@ -64,7 +64,7 @@ class TranscriptionDialog(QDialog):
         title = QLabel(tr('Convert speech to text'))
         title.setObjectName('title')
         lay.addWidget(title)
-        length = _human_duration(self.paths)
+        length = ''
         names = ', '.join(Path(p).name for p in self.paths[:3]) + (' …' if len(self.paths) > 3 else '')
         info = QLabel(tr('{n} file(s)', n=len(self.paths)) + (' · ' + length if length else '') + '\n' + names
                       if self.paths else
@@ -73,6 +73,15 @@ class TranscriptionDialog(QDialog):
         info.setObjectName('hint')
         info.setWordWrap(True)
         lay.addWidget(info)
+        if self.paths:
+            from ui_async import run_async
+            base_text = info.text()
+
+            def _show_length(result, _error, label=info, text=base_text):
+                if result:
+                    head, _, tail = text.partition('\n')
+                    label.setText(head + ' · ' + result + '\n' + tail)
+            run_async(self, lambda paths=list(self.paths): _human_duration(paths), _show_length)
 
         card = QFrame()
         card.setObjectName('card')
@@ -153,7 +162,7 @@ class TranscriptionDialog(QDialog):
 
     def _refresh_model(self):
         quality = self.quality.currentData()
-        engine_ok = te.engine_available()
+        engine_ok = te.engine_installed()
         installed = te.model_dir(quality) is not None
         if not engine_ok:
             self.model_state.setObjectName('warn')

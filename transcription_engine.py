@@ -111,6 +111,20 @@ def model_dir(quality: str) -> Path | None:
 _ENGINE_ERROR = None
 
 
+def engine_installed() -> bool:
+    """Cheap check (never imports the heavy engine) — safe to call on the UI thread.
+
+    Importing faster_whisper pulls in ctranslate2, onnxruntime and av; on Windows
+    that can take many seconds and froze the window ("Not responding") when the
+    Add-ons page or a dialog asked about it.
+    """
+    import importlib.util
+    try:
+        return importlib.util.find_spec('faster_whisper') is not None
+    except Exception:
+        return False
+
+
 def engine_available() -> bool:
     global _ENGINE_ERROR
     try:
