@@ -529,3 +529,29 @@ def trim_transparent(src, dest=None, pad=8):
             im = im.crop(bbox)
         im.save(dest or src)
     return Path(dest or src)
+
+
+def hard_crop(page, keep):
+    """Crop a page to `keep` and really remove what is outside it (text, pictures and small drawings).
+
+    Setting only the crop box leaves the cut-off content inside the file, where anyone can still
+    copy it out — so the outside is redacted first, then the visible box is set."""
+    import pymupdf as fitz
+    rotation = page.rotation
+    keep = fitz.Rect(keep)
+    if rotation:                       # work on the unrotated page, then turn it back
+        keep = keep * page.derotation_matrix
+        keep.normalize()
+        page.set_rotation(0)
+    full = fitz.Rect(page.rect)
+    keep = keep & full
+    for outside in (fitz.Rect(full.x0, full.y0, full.x1, keep.y0), fitz.Rect(full.x0, keep.y1, full.x1, full.y1),
+                    fitz.Rect(full.x0, keep.y0, keep.x0, keep.y1), fitz.Rect(keep.x1, keep.y0, full.x1, keep.y1)):
+        if outside.width > 0.5 and outside.height > 0.5:
+            page.add_redact_annot(outside, fill=False)
+    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS,
+                          graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+                          text=fitz.PDF_REDACT_TEXT_REMOVE)
+    page.set_cropbox(keep)
+    if rotation:
+        page.set_rotation(rotation)

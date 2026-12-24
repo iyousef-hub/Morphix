@@ -55,7 +55,7 @@ def ensure_tool(name):
     return path
 
 
-def execute(action, paths, out_dir, progress, options=None):
+def _execute_one_kind(action, paths, out_dir, progress, options=None):
     options = options or {}
     import pymupdf as fitz
     from PIL import Image, ImageOps
@@ -210,11 +210,11 @@ def execute(action, paths, out_dir, progress, options=None):
                 elif action == 'crop_pdf':
                     margin = float(options.get('margin_percent', 5)) / 100
                     for page in doc:
-                        box = page.cropbox
+                        box = page.rect
                         dx, dy = box.width * margin, box.height * margin
                         if dx * 2 >= box.width or dy * 2 >= box.height:
                             raise ValueError('Crop margin is too large')
-                        page.set_cropbox(fitz.Rect(box.x0+dx, box.y0+dy, box.x1-dx, box.y1-dy))
+                        tools_engine.hard_crop(page, fitz.Rect(box.x0+dx, box.y0+dy, box.x1-dx, box.y1-dy))
                     save_pdf(doc, stem + '_cropped.pdf')
                 elif action in ('delete_pdf_pages', 'extract_pdf_pages'):
                     selected = parse_pages(options.get('pages', ''), len(doc))
@@ -378,3 +378,84 @@ def execute(action, paths, out_dir, progress, options=None):
         raise RuntimeError('Unsupported action')
     return outputs
 
+
+
+# Tools that treat every file on its own: one damaged file must not stop the others.
+INDEPENDENT = {
+    'image_png', 'image_jpg', 'image_webp', 'image_resize', 'image_compress', 'image_rotate', 'image_grayscale',
+    'optimize_pdf', 'rotate_pdf', 'crop_pdf', 'pdf_png', 'pdf_png_zip', 'pdf_jpg_zip',
+    'video_mp4', 'video_mp3', 'audio_mp3', 'compress_media', 'heic_jpg', 'pdf_word', 'remove_bg',
+    'office_pdf', 'docs_pdf_each', 'xlsx_pdf_fit', 'xlsx_csv', 'xlsx_split', 'csv_xlsx',
+}
+
+
+ERR_TEXT = {
+    'image': '“{name}” is not a readable picture, or the file is damaged.',
+    'password': '“{name}” is password-protected. Remove the password first.',
+    'pdf': '“{name}” is damaged or is not a real PDF.',
+    'media': '“{name}” is damaged or is not a video/audio file Morphix can read.',
+    'office': '“{name}” is damaged or is not a real Office file.',
+}
+
+
+def friendly_error(exc, path):
+    """A short, plain sentence for the most common ways a file can be bad."""
+    name = Path(str(path)).name
+    text = f'{type(exc).__name__}: {exc}'
+    low = text.lower()
+    if 'unidentifiedimageerror' in low or 'cannot identify image' in low or 'image file is truncated' in low:
+        return ERR_TEXT['image'].format(name=name)
+    if 'password' in low or 'encrypted' in low:
+        return ERR_TEXT['password'].format(name=name)
+    if any(k in low for k in ('filedataerror', 'cannot open broken', 'no objects found', 'broken document',
+                              'failed to open file', 'not a pdf', 'cannot open empty')):
+        return ERR_TEXT['pdf'].format(name=name)
+    if any(k in low for k in ('moov atom', 'invalid data found', 'ffmpeg', 'could not find codec',
+                              'no such streams', 'does not contain any stream')):
+        return ERR_TEXT['media'].format(name=name)
+    if 'badzipfile' in low or 'not a zip file' in low:
+        return ERR_TEXT['office'].format(name=name)
+    return f'“{name}”: {str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__}'
+
+
+class _Slice:
+    """Scales a tool's 0–100 progress into this file's share of the whole batch."""
+    def __init__(self, progress, index, total):
+        self.progress, self.index, self.total = progress, index, total
+
+    def emit(self, value):
+        try:
+            self.progress.emit(round((self.index + max(0, min(100, value)) / 100) / self.total * 100))
+        except Exception:
+            pass
+
+    def status(self, text):
+        fn = getattr(self.progress, 'status', None)
+        if fn:
+            fn(text)
+
+
+def execute(action, paths, out_dir, progress, options=None):
+    paths = list(paths or [])
+    if action not in INDEPENDENT or len(paths) < 2:
+        try:
+            return _execute_one_kind(action, paths, out_dir, progress, options)
+        except Exception as exc:
+            if len(paths) == 1 and action in INDEPENDENT:
+                raise RuntimeError(friendly_error(exc, paths[0])) from exc
+            raise
+    outputs, failed = [], []
+    for i, p in enumerate(paths):
+        try:
+            result = _execute_one_kind(action, [p], out_dir, _Slice(progress, i, len(paths)), options)
+            outputs.extend(result if isinstance(result, (list, tuple)) else [result])
+        except Exception as exc:
+            failed.append(friendly_error(exc, p))
+    status = getattr(progress, 'status', None)
+    if failed and not outputs:
+        raise RuntimeError('\n'.join(failed))
+    if failed:
+        if status:
+            status(f'Skipped {len(failed)} of {len(paths)} files:\n' + '\n'.join(failed))
+    progress.emit(100)
+    return outputs

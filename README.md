@@ -1,4 +1,4 @@
-# Morphix 1.5.0 — Quick Wheel + Studio
+# Morphix 1.15.0 — Quick Wheel + Studio
 
 Morphix is a local-first file toolkit with a blue desktop Quick Wheel and a complete Studio.
 

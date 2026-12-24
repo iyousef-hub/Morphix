@@ -983,4 +983,10 @@ AR = {
     'Removed part': 'الجزء المحذوف',
     'What is left': 'المتبقي',
     'Trim (keep, remove or split)': 'قص المقطع (احتفاظ أو حذف أو تقسيم)',
+    'Skipped {n} of {m} files:': 'تم تخطي {n} من {m} ملفات:',
+    '“{name}” is not a readable picture, or the file is damaged.': '«{name}» ليس صورة قابلة للقراءة، أو أن الملف تالف.',
+    '“{name}” is password-protected. Remove the password first.': '«{name}» محمي بكلمة سر. أزل كلمة السر أولاً.',
+    '“{name}” is damaged or is not a real PDF.': '«{name}» تالف أو ليس ملف PDF حقيقيًا.',
+    '“{name}” is damaged or is not a video/audio file Morphix can read.': '«{name}» تالف أو ليس ملف فيديو/صوت يستطيع Morphix قراءته.',
+    '“{name}” is damaged or is not a real Office file.': '«{name}» تالف أو ليس ملف Office حقيقيًا.',
 }

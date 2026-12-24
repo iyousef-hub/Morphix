@@ -249,9 +249,10 @@ class PdfEditor(QDialog):
                 p = result[-1]
                 if e['crop']:
                     x0, y0, x1, y1 = e['crop']
-                    box = p.cropbox
-                    p.set_cropbox(fitz.Rect(box.x0 + x0*box.width, box.y0 + y0*box.height,
-                                            box.x0 + x1*box.width, box.y0 + y1*box.height))
+                    box = p.rect
+                    import tools_engine
+                    tools_engine.hard_crop(p, fitz.Rect(box.x0 + x0*box.width, box.y0 + y0*box.height,
+                                                        box.x0 + x1*box.width, box.y0 + y1*box.height))
                 p.set_rotation((p.rotation + e['rotation']) % 360)
             result.save(dest, garbage=4, deflate=True)
         except Exception as ex:

@@ -110,13 +110,13 @@ class ToolsLibrary(QDialog):
     """Pick a tool to run now, or pin / unpin tools for the hub."""
     def __init__(self, paths, profile, settings=None, accent='#3896FF', parent=None, hub_limit=6):
         super().__init__(parent)
-        from main import supported_actions, ACTIONS
+        from main import visible_actions, ACTIONS
         from quickwheel import WHEEL_LABELS, PROFILES
         self.settings = settings or QSettings('Morphix', 'Morphix')
         self.profile = profile
         self.choice = None
         self.edit_requested = False
-        self.keys = [k for k in supported_actions(paths) if k in ACTIONS]
+        self.keys = [k for k in visible_actions(paths) if k in ACTIONS]
         defaults = PROFILES.get(profile, ('', []))[1]
         self.pins = load_pins(self.settings, profile, defaults)
         self.setWindowTitle(tr('Morphix · All tools'))

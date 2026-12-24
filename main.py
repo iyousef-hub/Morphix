@@ -45,7 +45,7 @@ from app_assets import logo_png
 from i18n import tr
 import i18n
 
-APP_VERSION = '1.14.0'
+APP_VERSION = '1.15.0'
 
 PDF = {'.pdf'}
 IMAGE = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif'}
@@ -96,6 +96,16 @@ ACTIONS = {
     'read_qr': 'Read QR code / barcode',
     'compress_media': 'Compress (recommended · strength · target size like 25 MB)',
 }
+
+def visible_actions(paths):
+    """What Studio lists: RAR only when a licensed RAR program is installed (the wheel shows it greyed out)."""
+    acts = supported_actions(paths)
+    if 'rar_files' in acts:
+        from core_ops import rar_writer_available
+        if not rar_writer_available():
+            acts = [a for a in acts if a != 'rar_files']
+    return acts
+
 
 def supported_actions(paths):
     """Context-aware actions, including ordered PDF + image merges."""
@@ -373,7 +383,7 @@ class Window(QMainWindow):
         while self.action_box.count():
             it = self.action_box.takeAt(0)
             if it.widget(): it.widget().deleteLater()
-        acts = supported_actions(self.selected_paths())
+        acts = visible_actions(self.selected_paths())
         if hasattr(self, 'empty_hint'):
             self.empty_hint.setVisible(self.files.count() == 0)
         self.hint.setText(tr('Choose a tool. Select some files in the list to work on them only.') if acts else
@@ -386,7 +396,7 @@ class Window(QMainWindow):
             self.action_box.addWidget(btn)
         self.action_box.addStretch()
     def show_actions(self):
-        acts = supported_actions(self.selected_paths())
+        acts = visible_actions(self.selected_paths())
         if not acts: return
         menu = QMenu(self)
         for key in acts:
@@ -466,7 +476,8 @@ class Window(QMainWindow):
         self.thread = ConversionJob(key, paths, folder, options, parent=self)
         self.worker = None  # conversion runs in a child process, not a Qt thread
         self.thread.progress.connect(self.progress.setValue)
-        self.thread.status.connect(lambda text: self.status.setPlainText(text))
+        self._skipped_note = ''
+        self.thread.status.connect(self._on_job_status)
         self.thread.completed.connect(self.done)
         self.thread.failed.connect(self.failed)
         self.thread.finished.connect(self.cleanup)
@@ -477,9 +488,15 @@ class Window(QMainWindow):
     def cancel_action(self):
         if self.thread is not None:
             self.thread.cancel()
+    def _on_job_status(self, text):
+        if text.startswith('Skipped '):
+            self._skipped_note = text      # kept so the final summary can still show it
+        self.status.setPlainText(translate_job_text(text))
     def done(self, outputs):
         self.progress.setValue(100)
-        self.status.setPlainText('✓ ' + tr('{n} file(s) created:', n=len(outputs)) + '\n' + '\n'.join(str(p) for p in outputs[:6]))
+        note = getattr(self, '_skipped_note', '')
+        self.status.setPlainText('✓ ' + tr('{n} file(s) created:', n=len(outputs)) + '\n' + '\n'.join(str(p) for p in outputs[:6])
+                                 + (('\n\n⚠ ' + translate_job_text(note)) if note else ''))
         self.last_outputs = [str(p) for p in outputs]
         if hasattr(self, 'reveal_button'):
             self.reveal_button.setVisible(bool(outputs))
@@ -487,8 +504,8 @@ class Window(QMainWindow):
         if error.strip() == 'Cancelled.':
             self.status.setPlainText(tr('Cancelled. Speech → Text continues where it stopped next time you run it on the same file.'))
             return
-        self.status.setPlainText(tr('Something went wrong:') + ' ' + _friendly_error(error))
-        QMessageBox.warning(self, tr('Morphix · The task could not be completed'), _friendly_error(error))
+        self.status.setPlainText(tr('Something went wrong:') + ' ' + translate_job_text(_friendly_error(error)))
+        QMessageBox.warning(self, tr('Morphix · The task could not be completed'), translate_job_text(_friendly_error(error)))
     def cleanup(self):
         job = self.thread
         self.worker = None; self.thread = None
@@ -521,6 +538,26 @@ class Window(QMainWindow):
             event.accept()
             if self.controller:
                 QTimer.singleShot(0, self.controller.on_studio_hidden)
+
+def translate_job_text(text):
+    """Translate the plain sentences the engine writes about damaged / skipped files."""
+    import re
+    from engine_core import ERR_TEXT
+    out = []
+    for line in str(text).split('\n'):
+        hit = re.match(r'^Skipped (\d+) of (\d+) files:$', line)
+        if hit:
+            out.append(tr('Skipped {n} of {m} files:', n=hit.group(1), m=hit.group(2)))
+            continue
+        for template in ERR_TEXT.values():
+            pattern = '^' + re.escape(template).replace(re.escape('{name}'), '(.+)') + '$'
+            m = re.match(pattern, line)
+            if m:
+                line = tr(template, name=m.group(1))
+                break
+        out.append(line)
+    return '\n'.join(out)
+
 
 def _friendly_error(text):
     """Show the exception message of a worker traceback, not the whole stack."""

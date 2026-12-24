@@ -220,7 +220,7 @@ def to_svg(text, *, style='rounded', fg='#0B1A2E', bg='#FFFFFF', transparent=Fal
         elif kind == 'round':
             parts.append(f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" rx="{rad}" fill="{fg}"/>')
         else:
-            parts.append(f'<rect x="{x}" y="{y}" width="1.02" height="1.02" fill="{fg}"/>')
+            parts.append(f'<rect x="{x}" y="{y}" width="{w + 0.02:g}" height="{h + 0.02:g}" fill="{fg}"/>')
     if logo:
         from PIL import Image
         start, size = _logo_box(n)

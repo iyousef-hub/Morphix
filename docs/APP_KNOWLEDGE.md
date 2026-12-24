@@ -1,4 +1,4 @@
-# Morphix — full knowledge (version 1.14.0, Dec 2026)
+# Morphix — full knowledge (version 1.15.0, Dec 2026)
 
 Owner: Yousef A. Alghamdi (GitHub `iyousef-hub`). A local-first file toolkit in **Python + PySide6** (Qt). Nothing is uploaded.
 Select files in Finder / Explorer / a Linux file manager, press **⌘⇧M (Mac) / Ctrl+Shift+M**, and the **Action Hub** shows the

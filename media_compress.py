@@ -307,6 +307,13 @@ def compress(paths, out_dir, progress=None, *, mode='recommended', strength=50, 
                 if p.get(key):
                     p[key] = max(16, int(p[key] * 0.88))
             out = compress_one(src, out_dir, p, info, progress, base, span)
+        if mode != 'target' and out.stat().st_size >= Path(src).stat().st_size:
+            # Already compressed about as far as it goes: re-encoding made it bigger, so keep the original.
+            out.unlink()
+            out = unique_path(out_dir, f'{Path(src).stem}_compressed{Path(src).suffix}')
+            shutil.copy2(src, out)
+            if status:
+                status(f'{info["name"]}: already well compressed — kept the original')
         outputs.append(out)
     if progress:
         progress(100)

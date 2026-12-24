@@ -1,3 +1,11 @@
+## v1.15.0 — fixes from a full review of every tool
+
+- Fixed: "square" QR codes saved as SVG could not be scanned (empty corner centres).
+- Fixed: compressing could return a file bigger than the original; the original is kept now.
+- Fixed: one damaged file stopped a whole batch; damaged files are skipped and listed, with plain messages (English and Arabic).
+- Fixed: Crop PDF only hid the cut-off part; it is removed from the file now (text, pictures, small drawings; rotated pages too).
+- Fixed: RAR was listed in Studio although it needs a licensed RAR program; it is hidden there when unavailable.
+
 ## v1.14.0 — trim your way, no more freezing, a new logo
 
 - **Trim video and audio with real options.** *Keep the selected part*, *Remove the selected part* (the rest is joined,

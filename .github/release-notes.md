@@ -1,23 +1,25 @@
-## Morphix 1.14.0 — trim your way, no more freezing, a new logo
+## Morphix 1.15.0 — fixes from a full review of every tool
 
 ### Download
 | System | File |
 |---|---|
-| **macOS — Apple Silicon (M1–M5)** | `Morphix_macOS_1.14.0.dmg` — open it and drag Morphix into Applications. First time: right-click Morphix → **Open**. On macOS 15 or later, if it says "Not Opened", go to **System Settings → Privacy & Security** and click **Open Anyway**. The first time you use the camera, allow it when macOS asks. |
-| **macOS — Intel** | `Morphix_macOS_Intel_1.14.0.dmg` — same steps. |
-| **Windows (x64)** | `Morphix_Windows_1.14.0.zip` — unzip it and run `Morphix.exe` (keep it together with the `_internal` folder). |
-| **Linux (x86_64)** | `Morphix-1.14.0-x86_64.AppImage` — make it executable (`chmod +x`) and run it. |
-
-### New
-- **Trim video and audio with real options.** Choose **Keep the selected part**, **Remove the selected part** (the rest is joined — cut a mistake out of the middle) or **Split into equal pieces** (30 s, 1 min, 5 min, 10 min or any length). Sliders, a time box, ±1 second buttons, **Whole clip**, and a picture of the first and last frame show exactly what you keep.
-- **New logo** — a navy tile with a light-blue M and two pale bars — in the app, installers and Store tiles.
+| **macOS — Apple Silicon (M1–M5)** | `Morphix_macOS_1.15.0.dmg` — open it and drag Morphix into Applications. First time: right-click Morphix → **Open**. On macOS 15 or later, if it says "Not Opened", go to **System Settings → Privacy & Security** and click **Open Anyway**. The first time you use the camera, allow it when macOS asks. |
+| **macOS — Intel** | `Morphix_macOS_Intel_1.15.0.dmg` — same steps. |
+| **Windows (x64)** | `Morphix_Windows_1.15.0.zip` — unzip it and run `Morphix.exe` (keep it together with the `_internal` folder). |
+| **Linux (x86_64)** | `Morphix-1.15.0-x86_64.AppImage` — make it executable (`chmod +x`) and run it. |
 
 ### Fixed
-- **"Not responding" on Windows.** Opening **Add-ons** loaded the whole speech engine on the window's own thread; it is now an instant check. Reading a video's length, preview pictures, video thumbnails from the phone, the length in the speech window and reading the File Explorer selection all run in the background now.
-- If the window ever stops answering for 5 seconds, the exact call is written to the log (`%LOCALAPPDATA%\Morphix\logs` on Windows) so it can be fixed fast.
-- **Fast trim** says plainly that it cuts at the nearest keyframe (use **Exact** for a precise cut).
+- **QR codes saved as SVG in the "square" style could not be scanned.** The three corner squares were drawn with an empty centre. They are drawn correctly now (PNG and PDF were fine).
+- **Compressing could make a video or audio file bigger.** If a file is already compressed as far as it goes and re-encoding would grow it, Morphix now keeps the original and says so.
+- **One damaged file no longer stops the whole batch.** Pictures, PDFs, videos, audio and Office files are processed one by one; a damaged file is skipped and the result lists which ones were skipped. If every file is damaged you get a plain sentence (in Arabic too) instead of a technical error.
+- **Crop PDF now really cuts.** Before, the cut-off part was only hidden and could still be copied out of the file. Now text, pictures and small drawings outside the crop are removed from the file (also for rotated pages and in the visual editor).
+- **RAR is no longer offered in Studio when it cannot work.** It needs a separately licensed RAR program; on the Action Hub it stays greyed out with the reason. ZIP and TAR.GZ are unchanged.
+
+### Under the hood
+- New automatic tests for each of these fixes (224 tests pass).
+- `README` and the Arabic start guide show the right version.
 
 ### Checked
-Every tool was run again on real files — PDF (merge, split, compress, crop, rotate, organize, text, OCR, searchable PDF, → Word, images), pictures (convert, compress, resize, HEIC, background removal), Excel/Office → PDF, video and audio (convert, join, trim, compress, PowerPoint-ready), scanner, QR — and all pass.
+All tools were run again on real files (PDF, pictures, HEIC, Office/Excel, video and audio, trim, compress, OCR Arabic + English, searchable PDF, scanner, speech to text, background removal, QR, phone transfer).
 
 > These builds are not digitally signed. Windows may show a SmartScreen warning (**More info → Run anyway**).
